@@ -1,0 +1,30 @@
+name: Publish
+
+# Publishes to npm when a GitHub release is published. Authentication uses npm
+# trusted publishing, so no token is stored in this repository.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check that the release tag matches the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: test "${TAG#v}" = "$(node -p 'require("./package.json").version')"
+      - run: yarn install --frozen-lockfile
+      - run: yarn lint
+      # Pre-releases go to the beta tag, so they are not installed by default.
+      - run: npm publish --access public --tag ${{ github.event.release.prerelease && 'beta' || 'latest' }}
