@@ -137,11 +137,14 @@ export class Player extends EventEmitter {
    * @returns {Promise<this>}
    */
   public async stop(): Promise<this> {
-    this.commands++;
+    const command = ++this.commands;
     await this.update({ track: { encoded: null } });
 
-    if (this.track) this.previous = this.track;
-    this.reset();
+    // Another track may have been started while waiting.
+    if (command === this.commands) {
+      if (this.track) this.previous = this.track;
+      this.reset();
+    }
     return this;
   }
 
@@ -183,7 +186,7 @@ export class Player extends EventEmitter {
    */
   public async seek(position: number): Promise<this> {
     if (!Number.isFinite(position) || position < 0)
-      throw new RangeError("Position must be a positive number.");
+      throw new RangeError("Position must be zero or more.");
 
     await this.update({ position: Math.floor(position) });
 
@@ -419,10 +422,8 @@ export class Player extends EventEmitter {
     const finished = ["finished", "loadFailed"].includes(packet.reason);
     // A failed track is dropped, as repeating it could loop forever.
     const failed = packet.reason === "loadFailed" || ended === this.failed;
-    if (current) {
-      this.failed = undefined;
-      this.reset();
-    }
+    if (ended === this.failed) this.failed = undefined;
+    if (current) this.reset();
 
     if (
       current &&
