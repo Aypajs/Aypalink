@@ -19,7 +19,6 @@ const { name, version } = require("../../package.json");
  * @prop { SessionId } sessionId - The Lavalink session id, set once the node is ready
  * @prop { Stats } stats - The node status object
  * @prop { Connected } connected - Whether the node is ready to use
- * @prop { WS } ws - Websocket
  * @prop { Manager } manager - Manager class
  */
 export class Node {
@@ -36,7 +35,7 @@ export class Node {
   public sessionId?: string;
   public stats: NodeStats;
   public connected = false;
-  public ws?: WebSocket;
+  private ws?: WebSocket;
   public manager: Manager;
 
   private retry?: ReturnType<typeof setTimeout>;
