@@ -19,6 +19,7 @@ import { Track } from "./Track";
 const REQUEST_TIMEOUT = 30e3;
 
 /**
+ * Connects to the Lavalink nodes and holds the player of every guild.
  *
  * @prop { Client } client - The Discord client
  * @prop { ListOfNodes } listOfNodes - {Private}
@@ -41,6 +42,11 @@ export class Manager extends EventEmitter {
   public user?: string;
   public send: ManagerOptions["send"];
 
+  /**
+   * @param client - The Discord client. It is only stored, not used.
+   * @param nodes - The Lavalink servers to connect to
+   * @param options - How to reach the Discord gateway
+   */
   constructor(client: unknown, nodes: NodeOptions[], options: ManagerOptions) {
     super();
     if (!client)
@@ -55,7 +61,7 @@ export class Manager extends EventEmitter {
 
   /**
    * Add a node and connect to it. A node that already exists is returned as is.
-   * @param options -
+   * @param options - Where the node is and how to connect to it
    * @returns {Node}
    */
   public init(options: NodeOptions): Node {
@@ -70,7 +76,7 @@ export class Manager extends EventEmitter {
 
   /**
    * Get the player of a guild, or create one and join its voice channel
-   * @param data -
+   * @param data - The guild and the channel to join
    * @returns {Player}
    */
   public create(data: VoiceChannelStruct): Player {
@@ -93,8 +99,8 @@ export class Manager extends EventEmitter {
   }
 
   /**
-   *
-   * @param clientID -
+   * Connect to the nodes. Call this once the bot has logged in.
+   * @param clientID - The user id of the bot
    */
   public start(clientID?: string): void {
     if (!clientID) throw new Error("client id must be a string");
@@ -106,7 +112,7 @@ export class Manager extends EventEmitter {
 
   /**
    * Handle the data of a VOICE_SERVER_UPDATE event
-   * @param data -
+   * @param data - The `d` field of the packet
    * @returns {boolean} Whether the voice details were passed to a player
    */
   public voiceServersUpdate(data: VoiceServerUpdate): boolean {
@@ -116,7 +122,7 @@ export class Manager extends EventEmitter {
 
   /**
    * Handle the data of a VOICE_STATE_UPDATE event
-   * @param data -
+   * @param data - The `d` field of the packet
    * @returns {boolean} Whether the voice details were passed to a player
    */
   public voiceStateUpdate(data: VoiceStateUpdate): boolean {
@@ -136,7 +142,7 @@ export class Manager extends EventEmitter {
 
   /**
    * Pass every raw Discord gateway packet to this method
-   * @param packet -
+   * @param packet - The packet. Those unrelated to voice are ignored.
    */
   public packetUpdate(packet: { t?: string | null; d?: unknown }): void {
     if (packet.t === "VOICE_SERVER_UPDATE")
@@ -147,7 +153,7 @@ export class Manager extends EventEmitter {
 
   /**
    * Connect a player once both voice events have arrived, in either order
-   * @param guildId -
+   * @param guildId - The guild id of the player
    * @returns {boolean} Whether the voice details were passed to a player
    */
   public connectionProcess(guildId: string): boolean {
@@ -212,7 +218,7 @@ export class Manager extends EventEmitter {
 
   /**
    * Decode an encoded track string
-   * @param encodedTrack -
+   * @param encodedTrack - The value of `track.track`
    * @returns {Promise<Track>}
    */
   public async decodeTrack(encodedTrack: string): Promise<Track> {
@@ -244,7 +250,7 @@ export class Manager extends EventEmitter {
 
   /**
    * Unmark one failed address. Rejects if the node refuses the request.
-   * @param address -
+   * @param address - The IP address to free
    */
   public async unmarkFailedAddress(address: string): Promise<void> {
     await this.request(this.bestNode(), "routeplanner/free/address", {
@@ -266,7 +272,7 @@ export class Manager extends EventEmitter {
    * Send a request to the Lavalink v4 REST API
    * @param node - The node to send the request to
    * @param endpoint - The path after `/v4/`
-   * @param options -
+   * @param options - The method, query and body
    * @returns {Promise<T>} The parsed body, or undefined for an empty response
    */
   public async request<T>(
@@ -301,7 +307,7 @@ export class Manager extends EventEmitter {
   /**
    * Emit an error without crashing the process when nothing listens for it
    * @param source - The node or player the error came from
-   * @param error -
+   * @param error - What went wrong
    */
   public reportError(source: Node | Player, error: unknown): void {
     /**
@@ -322,8 +328,8 @@ export class Manager extends EventEmitter {
   }
 
   /**
-   *
-   * @param guildId -
+   * Get the player of a guild without creating one
+   * @param guildId - The guild id
    * @returns {Player | undefined}
    */
   public get(guildId: string): Player | undefined {

@@ -1,7 +1,9 @@
 import { LoadResult, PlaylistInfo, TrackException } from "../types";
 import { Track } from "./Track";
 
+/** The result of `manager.resolveTrack()`. */
 export class Response {
+  /** What was found. */
   public loadType: LoadResult["loadType"];
   /** Every loaded track. Empty when nothing matched or loading failed. */
   public tracks: Track[];

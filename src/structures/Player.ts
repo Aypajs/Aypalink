@@ -15,7 +15,8 @@ import {
 } from "../types";
 
 /**
- * The Player class, this handles everything to do with the guild sides of things, like playing, stoping, pausing, resuming etc
+ * Plays music in one guild and holds its queue. Create it with `manager.create()`.
+ *
  * @prop { Manager } manager - Manager class
  * @prop { Node } node - Node class
  * @prop { Guild } guild - The guild id for the player.
@@ -98,7 +99,7 @@ export class Player extends EventEmitter {
 
   /**
    * Play the first track in the queue
-   * @param options -
+   * @param options - Where and how to start
    * @returns {Promise<this | null>} null when the queue is empty
    */
   public async play(options: PlayerOptions = {}): Promise<this | null> {
@@ -172,8 +173,8 @@ export class Player extends EventEmitter {
   }
 
   /**
-   * Pause/Resume the current track
-   * @param state -
+   * Pause or resume the current track
+   * @param state - True to pause, false to resume
    * @returns {Promise<this>}
    */
   public async pause(state: boolean): Promise<this> {
@@ -219,8 +220,8 @@ export class Player extends EventEmitter {
   }
 
   /**
-   * Enable/Disable track repeat mode
-   * @param mode -
+   * Turn repeating of the current track on or off
+   * @param mode - Whether to repeat
    * @returns {this}
    */
   public setTrackRepeat(mode: boolean): this {
@@ -229,8 +230,8 @@ export class Player extends EventEmitter {
   }
 
   /**
-   * Enable/Disable track queue mode
-   * @param mode
+   * Turn repeating of the whole queue on or off
+   * @param mode - Whether to repeat
    * @returns {this}
    */
   public setQueueRepeat(mode: boolean): this {
@@ -239,7 +240,7 @@ export class Player extends EventEmitter {
   }
 
   /**
-   * Disable track and queue repeat mode
+   * Turn off both repeat modes
    * @returns {this}
    */
   public removeRepeat(): this {
@@ -249,8 +250,8 @@ export class Player extends EventEmitter {
   }
 
   /**
-   * Sets the player test channel manually. (where messages will be send)
-   * @param channel
+   * Change `textChannel`, which is only stored for your own use
+   * @param channel - The channel id
    * @returns {this}
    */
   public setTextChannel(channel: string): this {
@@ -262,8 +263,8 @@ export class Player extends EventEmitter {
   }
 
   /**
-   * sets the player voice channel manually. (not recommended to use)
-   * @param channel
+   * Change the stored voice channel id. This does not move the bot.
+   * @param channel - The channel id
    * @returns {this}
    */
   public setVoiceChannel(channel: string): this {
