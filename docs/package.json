@@ -1,0 +1,19 @@
+{
+  "name": "aypalink-docs",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "api": "typedoc",
+    "dev": "yarn api && vitepress dev",
+    "build": "yarn api && vitepress build",
+    "preview": "vitepress preview"
+  },
+  "packageManager": "yarn@1.22.22",
+  "devDependencies": {
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
+    "typedoc-vitepress-theme": "^1.1.4",
+    "typescript": "^5.9.3",
+    "vitepress": "^1.6.4"
+  }
+}
