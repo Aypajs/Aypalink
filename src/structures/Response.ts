@@ -1,16 +1,34 @@
-import { LavalinkResponse, TrackOptions } from "../types";
+import { LoadResult, PlaylistInfo, TrackException } from "../types";
 import Track from "./Track";
 
 export default class Response {
+  public loadType: LoadResult["loadType"];
+  /** Every loaded track. Empty when nothing matched or loading failed. */
   public tracks: Track[];
-  public loadType: string;
-  public playlistInfo: string;
+  /** Only set when `loadType` is `playlist`. */
+  public playlistInfo: PlaylistInfo | null;
+  /** Only set when `loadType` is `error`. */
+  public exception: TrackException | null;
 
-  constructor(data: LavalinkResponse) {
-    this.tracks = data.tracks.map(
-      (track) => new Track(track as unknown as TrackOptions)
+  constructor(result: LoadResult, requester: unknown = null) {
+    this.loadType = result.loadType;
+    this.playlistInfo = result.loadType === "playlist" ? result.data.info : null;
+    this.exception = result.loadType === "error" ? result.data : null;
+    this.tracks = Response.tracksOf(result).map(
+      (track) => new Track(track, requester)
     );
-    this.loadType = data.loadType;
-    this.playlistInfo = data.playlistInfo;
+  }
+
+  private static tracksOf(result: LoadResult) {
+    switch (result.loadType) {
+      case "track":
+        return [result.data];
+      case "search":
+        return result.data;
+      case "playlist":
+        return result.data.tracks;
+      default:
+        return [];
+    }
   }
 }

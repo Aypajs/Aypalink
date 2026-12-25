@@ -1,23 +1,48 @@
-import Track from "./structures/Track";
 import { Player } from "./structures/Player";
 
-export interface LavalinkResponse {
-  tracks: Track[];
-  loadType: string;
-  playlistInfo: string;
-}
-
-export interface TrackOptions {
-  track: string;
+export interface TrackData {
+  encoded: string;
   info: {
-    title: string;
     identifier: string;
+    isSeekable: boolean;
     author: string;
     length: number;
-    isSeekable: boolean;
     isStream: boolean;
-    uri: string;
+    position: number;
+    title: string;
+    uri: string | null;
+    artworkUrl: string | null;
+    isrc: string | null;
+    sourceName: string;
   };
+}
+
+export interface PlaylistInfo {
+  name: string;
+  /** Index of the selected track, or -1 if none is selected. */
+  selectedTrack: number;
+}
+
+export interface TrackException {
+  message: string | null;
+  severity: "common" | "suspicious" | "fault";
+  cause: string;
+}
+
+export type LoadResult =
+  | { loadType: "track"; data: TrackData }
+  | {
+      loadType: "playlist";
+      data: { info: PlaylistInfo; tracks: TrackData[] };
+    }
+  | { loadType: "search"; data: TrackData[] }
+  | { loadType: "empty"; data: null }
+  | { loadType: "error"; data: TrackException };
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  query?: Record<string, string>;
+  body?: unknown;
 }
 
 export interface StatsTypes {
@@ -76,23 +101,24 @@ export interface LavaLinkOptions {
   guildId: string;
 }
 
-export interface RoutePlannerReponse {
-  class: string;
+export interface RoutePlannerStatus {
+  class: string | null;
   details: {
     ipBlock: {
       type: string;
       size: string;
     };
-    failingAddresses: [
-      {
-        address: string;
-        failingTimpestamp: number;
-        failingTime: string;
-      }
-    ];
-    blockIndex: string;
-    currentAddressIndex: string;
-  };
+    failingAddresses: {
+      failingAddress: string;
+      failingTimestamp: number;
+      failingTime: string;
+    }[];
+    rotateIndex?: string;
+    ipIndex?: string;
+    currentAddress?: string;
+    currentAddressIndex?: string;
+    blockIndex?: string;
+  } | null;
 }
 
 export interface ManagerOptions {

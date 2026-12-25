@@ -5,14 +5,18 @@ import {
   VoiceChannelStruct,
   VoiceStateUpdate,
   StatsTypes,
-  LavalinkResponse,
-  RoutePlannerReponse,
+  LoadResult,
+  RequestOptions,
+  RoutePlannerStatus,
+  TrackData,
 } from "../types";
 import { Player } from "./Player";
 import { Node } from "./Node";
 import Response from "./Response";
-import http, { type IncomingMessage, RequestOptions } from "http";
-import https from "https";
+import Track from "./Track";
+
+/** How long to wait for a REST response. Large playlists can take a while. */
+const REQUEST_TIMEOUT = 30e3;
 
 /**
  *
@@ -221,23 +225,24 @@ export class Manager extends EventEmitter {
   }
 
   /**
-   *
-   * @param track -
-   * @param source -
+   * Load a URL, or search for a track when the query is not a URL
+   * @param query - A URL or search terms
+   * @param source - The search source, `yt` by default
+   * @param requester - Stored as `requester` on every returned track
    * @returns {Promise<Response>}
    */
-  public async resolveTrack(track: string, source: string): Promise<Response> {
-    const node = this.leastUsedNodes[0];
-    if (!node) throw new Error("No nodes are connected.");
-
-    const regex = /https?:\/\//;
-    if (!regex.test(track)) {
-      track = `${source || "yt"}search:${track}`;
-    }
-    const result = await this.request<LavalinkResponse>(
-      node as unknown as NodeOptions,
+  public async resolveTrack(
+    query: string,
+    source = "yt",
+    requester: unknown = null
+  ): Promise<Response> {
+    const identifier = /^https?:\/\//.test(query)
+      ? query
+      : `${source}search:${query}`;
+    const result = await this.request<LoadResult>(
+      this.bestNode(),
       "loadtracks",
-      `identifier=${encodeURIComponent(track)}`
+      { query: { identifier } }
     );
 
     /**
@@ -245,23 +250,19 @@ export class Manager extends EventEmitter {
      * @event debug
      */
     this.emit("debug", result);
-    if (!result) throw new Error("No results found.");
-    return new Response(result);
+    return new Response(result, requester);
   }
 
   /**
-   *
-   * @param track -
-   * @returns {Promise<unknown>}
+   * Decode an encoded track string
+   * @param encodedTrack -
+   * @returns {Promise<Track>}
    */
-  public async decodeTrack(track: string): Promise<unknown> {
-    const node = this.leastUsedNodes[0];
-    if (!node) throw new Error("No nodes are connected.");
-
-    const result = await this.request<{ status: number }>(
-      node as unknown as NodeOptions,
+  public async decodeTrack(encodedTrack: string): Promise<Track> {
+    const result = await this.request<TrackData>(
+      this.bestNode(),
       "decodetrack",
-      `track=${track}`
+      { query: { encodedTrack } }
     );
 
     /**
@@ -269,121 +270,81 @@ export class Manager extends EventEmitter {
      * @event debug
      */
     this.emit("debug", result);
-    if (result.status === 500) return null;
-    return result;
+    return new Track(result);
   }
 
   /**
-   *
-   * @returns {Promise<RoutePlannerReponse>}
+   * Get the route planner status, or null when the node does not use one
+   * @returns {Promise<RoutePlannerStatus | null>}
    */
-  public async getRoutePlanner(): Promise<RoutePlannerReponse> {
-    const node = this.leastUsedNodes[0];
-    if (node) throw new Error("No nodes are connected.");
-
-    const result = await this.request<RoutePlannerReponse>(
-      node,
-      "/routeplanner/status"
+  public async getRoutePlanner(): Promise<RoutePlannerStatus | null> {
+    const status = await this.request<RoutePlannerStatus | undefined>(
+      this.bestNode(),
+      "routeplanner/status"
     );
-    return result;
+    return status ?? null;
   }
 
   /**
-   *
+   * Unmark one failed address. Rejects if the node refuses the request.
    * @param address -
-   * @returns {Promise<boolean>}
    */
-  public async unmarkFailedAddress(address: string): Promise<boolean> {
-    const status = await this.routeFreePost(address, "address");
-    return status === 204;
+  public async unmarkFailedAddress(address: string): Promise<void> {
+    await this.request(this.bestNode(), "routeplanner/free/address", {
+      method: "POST",
+      body: { address },
+    });
   }
 
   /**
-   *
-   * @returns {Promise<boolean>}
+   * Unmark every failed address. Rejects if the node refuses the request.
    */
-  public async unmarkAllFailedAddress(): Promise<boolean> {
-    const status = await this.routeFreePost("all");
-    return status === 204;
+  public async unmarkAllFailedAddress(): Promise<void> {
+    await this.request(this.bestNode(), "routeplanner/free/all", {
+      method: "POST",
+    });
   }
 
   /**
-   *
-   * @param node -
-   * @param endpoint -
-   * @param param -
-   * @returns {Promise<T>}
+   * Send a request to the Lavalink v4 REST API
+   * @param node - The node to send the request to
+   * @param endpoint - The path after `/v4/`
+   * @param options -
+   * @returns {Promise<T>} The parsed body, or undefined for an empty response
    */
   public async request<T>(
-    node: NodeOptions,
+    node: Pick<NodeOptions, "host" | "port" | "password" | "secure">,
     endpoint: string,
-    param?: string
+    { method = "GET", query, body }: RequestOptions = {}
   ): Promise<T> {
-    const httpMod = node.secure ? https : http;
-    return new Promise((resolve) => {
-      httpMod.get(
-        `http${node.secure ? "s" : ""}://${node.host}:${node.port}/${endpoint}${
-          param ? `?${param}` : ""
-        }`,
-        {
-          headers: {
-            Authorization: node?.password ?? "",
-          },
-        },
-        (cb: IncomingMessage): void => {
-          let data = "";
-          cb.on("data", (chunk: string): void => {
-            data += chunk;
-          });
-          cb.on("end", (): void => resolve(JSON.parse(data)));
-          cb.once("error", (e: Error): Error => {
-            throw new Error(
-              `Failed to request to the lavalink. \n\nLogs: ${e}.`
-            );
-          }).on("error", (e: Error): Error => {
-            throw new Error(
-              `Failed to request to the lavalink. \n\nLogs: ${e}.`
-            );
-          });
-        }
-      );
+    const url = new URL(
+      `http${node.secure ? "s" : ""}://${node.host}:${node.port}/v4/${endpoint}`
+    );
+    url.search = new URLSearchParams(query).toString();
+
+    const headers: Record<string, string> = { Authorization: node.password };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+
+    const response = await fetch(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     });
+    const text = await response.text();
+
+    if (!response.ok)
+      throw new Error(
+        `Lavalink request failed: ${method} /v4/${endpoint} returned ${response.status}. ${text}`
+      );
+
+    return (text ? JSON.parse(text) : undefined) as T;
   }
 
-  /**
-   *
-   * @param address -
-   * @param endpoint -
-   * @returns {Promise<boolean>}
-   */
-  public async routeFreePost(
-    address?: string,
-    endpoint?: string
-  ): Promise<number> {
+  private bestNode(): NodeOptions {
     const node = this.leastUsedNodes[0];
     if (!node) throw new Error("No nodes are connected.");
-
-    const httpMod = node.secure ? https : http;
-    const options = {
-      hostname: node.host,
-      port: node.port,
-      path: `/routeplanner/free/${endpoint ?? (address ? "address" : "all")}`,
-      headers: {
-        authorization: node?.password ?? "",
-        "content-type": "application/json",
-      },
-      body: address
-        ? JSON.stringify({
-            address,
-          })
-        : "",
-      method: "POST",
-    } as RequestOptions;
-    return new Promise((resolve) => {
-      httpMod.request(options, (cb: IncomingMessage) => {
-        resolve(cb.statusCode!);
-      });
-    });
+    return node;
   }
 
   /**

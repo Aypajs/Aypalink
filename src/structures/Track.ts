@@ -1,6 +1,7 @@
-import { TrackOptions } from "../types";
+import { TrackData } from "../types";
 
 export default class Track {
+  /** The encoded track string, as used by Lavalink. */
   public track: string;
   public title: string;
   public identifier: string;
@@ -8,20 +9,24 @@ export default class Track {
   public duration: number;
   public isSeekable: boolean;
   public isStream: boolean;
-  public uri: string;
+  public uri: string | null;
   public thumbnail: string | null;
-  public requester: unknown | null;
+  public isrc: string | null;
+  public sourceName: string;
+  public requester: unknown;
 
-  constructor(data: TrackOptions) {
-    this.track = data.track;
+  constructor(data: TrackData, requester: unknown = null) {
+    this.track = data.encoded;
     this.title = data.info.title;
     this.identifier = data.info.identifier;
     this.author = data.info.author;
     this.duration = data.info.length;
     this.isSeekable = data.info.isSeekable;
     this.isStream = data.info.isStream;
-    this.uri = data.info.uri;
-    this.thumbnail = `https://i.ytimg.com/vi/${data.info.identifier}/maxresdefault.jpg`;
-    this.requester;
+    this.uri = data.info.uri ?? null;
+    this.thumbnail = data.info.artworkUrl ?? null;
+    this.isrc = data.info.isrc ?? null;
+    this.sourceName = data.info.sourceName;
+    this.requester = requester;
   }
 }
