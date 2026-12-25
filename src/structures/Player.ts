@@ -61,6 +61,10 @@ export class Player extends EventEmitter {
   private sentVoice?: VoiceState;
   /** A track that was replaced or stopped, until its end event arrives. */
   private previous?: Track;
+  /** A track that threw an exception, until its end event arrives. */
+  private failed?: Track;
+  /** Counts play, stop and destroy calls, to notice those made by listeners. */
+  private commands = 0;
   private readonly selfMute: boolean;
   private readonly selfDeaf: boolean;
 
@@ -93,6 +97,7 @@ export class Player extends EventEmitter {
     if (!track) return null;
     if (options.noReplace && this.track) return this;
 
+    this.commands++;
     const replaced = this.track;
     if (replaced) this.previous = replaced;
     // Set before the request, as the start event can arrive before its response.
@@ -132,10 +137,25 @@ export class Player extends EventEmitter {
    * @returns {Promise<this>}
    */
   public async stop(): Promise<this> {
+    this.commands++;
     await this.update({ track: { encoded: null } });
 
     if (this.track) this.previous = this.track;
     this.reset();
+    return this;
+  }
+
+  /**
+   * Skip to a later track, even while track repeat is on
+   * @param amount - How many tracks to skip, 1 by default
+   * @returns {Promise<this>}
+   */
+  public async skip(amount = 1): Promise<this> {
+    if (!Number.isInteger(amount) || amount < 1 || amount > this.queue.length)
+      throw new RangeError("Amount must be from 1 to the queue length.");
+
+    this.dequeue(amount, this.queueRepeat);
+    await this.advance();
     return this;
   }
 
@@ -302,6 +322,7 @@ export class Player extends EventEmitter {
   public async destroy(): Promise<void> {
     if (this.manager.players.get(this.guild) !== this) return;
 
+    this.commands++;
     this.manager.players.delete(this.guild);
     this.disconnect();
     this.reset();
@@ -360,6 +381,9 @@ export class Player extends EventEmitter {
         this.trackEnd(packet);
         break;
       case "TrackExceptionEvent":
+        if (this.track?.track === packet.track.encoded)
+          this.failed = this.track;
+
         /**
          *
          * @event exception
@@ -367,11 +391,7 @@ export class Player extends EventEmitter {
         this.manager.emit("exception", this, this.track, packet);
         break;
       case "TrackStuckEvent":
-        /**
-         *
-         * @event stuck
-         */
-        this.manager.emit("stuck", this, this.track, packet);
+        this.trackStuck(packet);
         break;
       case "WebSocketClosedEvent":
         // The same voice details may be needed again to reconnect.
@@ -395,13 +415,70 @@ export class Player extends EventEmitter {
 
   private trackEnd(packet: TrackEndEvent): void {
     const ended = this.takeEnded(packet);
-    if (ended === this.track) this.reset();
+    const current = ended === this.track;
+    const finished = ["finished", "loadFailed"].includes(packet.reason);
+    // A failed track is dropped, as repeating it could loop forever.
+    const failed = packet.reason === "loadFailed" || ended === this.failed;
+    if (current) {
+      this.failed = undefined;
+      this.reset();
+    }
 
+    if (
+      current &&
+      finished &&
+      !failed &&
+      this.trackRepeat &&
+      this.queue[0] === ended
+    ) {
+      this.advance().catch((error) => this.manager.reportError(this, error));
+      return;
+    }
+
+    const { commands } = this;
     /**
      *
      * @event end
      */
     this.manager.emit("end", this, ended, packet);
+
+    // A listener may have already started, stopped or destroyed the player.
+    if (!current || !finished || commands !== this.commands) return;
+
+    if (this.queue[0] === ended) this.dequeue(1, this.queueRepeat && !failed);
+    this.advance().catch((error) => this.manager.reportError(this, error));
+  }
+
+  private trackStuck(packet: LavalinkEvent): void {
+    const { track, commands } = this;
+
+    /**
+     *
+     * @event stuck
+     */
+    this.manager.emit("stuck", this, track, packet);
+    if (!track || commands !== this.commands) return;
+
+    // Lavalink does not end a stuck track by itself.
+    if (this.queue[0] === track) this.dequeue(1, false);
+    this.advance().catch((error) => this.manager.reportError(this, error));
+  }
+
+  private dequeue(amount: number, requeue: boolean): void {
+    const removed = this.queue.splice(0, amount);
+    if (requeue) this.queue.push(...removed);
+  }
+
+  /** Play the first track in the queue, or finish when there is none. */
+  private async advance(): Promise<void> {
+    if (await this.play()) return;
+    if (this.track) await this.stop();
+
+    /**
+     *
+     * @event queueEnd
+     */
+    this.manager.emit("queueEnd", this);
   }
 
   /** Find the track an end event is about, so it keeps its requester. */
