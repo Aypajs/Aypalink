@@ -13,6 +13,8 @@ export interface TrackData {
     isrc: string | null;
     sourceName: string;
   };
+  /** Data attached when the track was played, sent back in events. */
+  userData?: { playId?: number };
 }
 
 export interface PlaylistInfo {
@@ -127,7 +129,7 @@ export interface PlayerState {
 }
 
 export interface PlayerUpdate {
-  track?: { encoded: string | null };
+  track?: { encoded: string | null; userData?: TrackData["userData"] };
   position?: number;
   volume?: number;
   paused?: boolean;
@@ -157,6 +159,13 @@ export interface TrackEndEvent {
   reason: "finished" | "loadFailed" | "stopped" | "replaced" | "cleanup";
 }
 
+export interface TrackStuckEvent {
+  type: "TrackStuckEvent";
+  guildId: string;
+  track: TrackData;
+  thresholdMs: number;
+}
+
 export type LavalinkEvent =
   | { type: "TrackStartEvent"; guildId: string; track: TrackData }
   | TrackEndEvent
@@ -166,12 +175,7 @@ export type LavalinkEvent =
       track: TrackData;
       exception: TrackException;
     }
-  | {
-      type: "TrackStuckEvent";
-      guildId: string;
-      track: TrackData;
-      thresholdMs: number;
-    }
+  | TrackStuckEvent
   | {
       type: "WebSocketClosedEvent";
       guildId: string;

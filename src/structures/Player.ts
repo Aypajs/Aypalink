@@ -7,7 +7,9 @@ import {
   PlayerOptions,
   PlayerState,
   PlayerUpdate,
+  TrackData,
   TrackEndEvent,
+  TrackStuckEvent,
   VoiceChannelStruct,
   VoiceState,
 } from "../types";
@@ -59,10 +61,16 @@ export class Player extends EventEmitter {
   public voice?: VoiceState;
 
   private sentVoice?: VoiceState;
-  /** A track that was replaced or stopped, until its end event arrives. */
-  private previous?: Track;
-  /** A track that threw an exception, until its end event arrives. */
-  private failed?: Track;
+  /**
+   * Started tracks by play id, until their end event arrives. Lavalink
+   * encodes the position into the tracks it sends, so the encoded string of
+   * an event cannot be compared with the one that was played.
+   */
+  private readonly plays = new Map<number, Track>();
+  /** The id of the latest play. */
+  private playId = 0;
+  /** The id of a play that threw an exception. */
+  private failedId?: number;
   /** Counts play, stop and destroy calls, to notice those made by listeners. */
   private commands = 0;
   private readonly selfMute: boolean;
@@ -98,8 +106,10 @@ export class Player extends EventEmitter {
     if (options.noReplace && this.track) return this;
 
     this.commands++;
-    const replaced = this.track;
-    if (replaced) this.previous = replaced;
+    const replaced = { track: this.track, playId: this.playId };
+    const playId = this.commands;
+    this.plays.set(playId, track);
+    this.playId = playId;
     // Set before the request, as the start event can arrive before its response.
     this.track = track;
 
@@ -108,23 +118,24 @@ export class Player extends EventEmitter {
     const position = options.startTime ?? 0;
     try {
       await this.update({
-        track: { encoded: track.track },
+        track: { encoded: track.track, userData: { playId } },
         position,
         volume,
         paused,
       });
     } catch (error) {
-      if (this.track === track) {
-        this.track = replaced;
-        this.previous = undefined;
-        this.playing = replaced !== null && !this.paused;
+      this.plays.delete(playId);
+      if (this.playId === playId) {
+        this.track = replaced.track;
+        this.playId = replaced.playId;
+        this.playing = replaced.track !== null && !this.paused;
       }
       throw error;
     }
 
     this.volume = volume;
     // The track may have been stopped or replaced while waiting.
-    if (this.track === track) {
+    if (this.playId === playId && this.track) {
       this.position = position;
       this.paused = paused;
       this.playing = !paused;
@@ -141,10 +152,7 @@ export class Player extends EventEmitter {
     await this.update({ track: { encoded: null } });
 
     // Another track may have been started while waiting.
-    if (command === this.commands) {
-      if (this.track) this.previous = this.track;
-      this.reset();
-    }
+    if (command === this.commands) this.reset();
     return this;
   }
 
@@ -296,11 +304,16 @@ export class Player extends EventEmitter {
     }
 
     this.sentVoice = this.voice;
+    this.plays.clear();
+    if (this.track) this.plays.set(this.playId, this.track);
     await this.update({
       voice: this.voice,
       volume: this.volume,
       ...(this.track && {
-        track: { encoded: this.track.track },
+        track: {
+          encoded: this.track.track,
+          userData: { playId: this.playId },
+        },
         position: this.position,
         paused: this.paused,
       }),
@@ -378,20 +391,24 @@ export class Player extends EventEmitter {
          *
          * @event start
          */
-        this.manager.emit("start", this, this.track);
+        this.manager.emit("start", this, this.playedTrack(packet.track));
         break;
       case "TrackEndEvent":
         this.trackEnd(packet);
         break;
       case "TrackExceptionEvent":
-        if (this.track?.track === packet.track.encoded)
-          this.failed = this.track;
+        this.failedId = packet.track.userData?.playId;
 
         /**
          *
          * @event exception
          */
-        this.manager.emit("exception", this, this.track, packet);
+        this.manager.emit(
+          "exception",
+          this,
+          this.playedTrack(packet.track),
+          packet
+        );
         break;
       case "TrackStuckEvent":
         this.trackStuck(packet);
@@ -417,12 +434,15 @@ export class Player extends EventEmitter {
   }
 
   private trackEnd(packet: TrackEndEvent): void {
-    const ended = this.takeEnded(packet);
-    const current = ended === this.track;
+    const ended = this.playedTrack(packet.track);
+    const current = this.isCurrent(packet.track);
+    const playId = packet.track.userData?.playId;
     const finished = ["finished", "loadFailed"].includes(packet.reason);
     // A failed track is dropped, as repeating it could loop forever.
-    const failed = packet.reason === "loadFailed" || ended === this.failed;
-    if (ended === this.failed) this.failed = undefined;
+    const failed =
+      packet.reason === "loadFailed" ||
+      (playId !== undefined && playId === this.failedId);
+    if (playId !== undefined) this.plays.delete(playId);
     if (current) this.reset();
 
     if (
@@ -450,15 +470,17 @@ export class Player extends EventEmitter {
     this.advance().catch((error) => this.manager.reportError(this, error));
   }
 
-  private trackStuck(packet: LavalinkEvent): void {
-    const { track, commands } = this;
+  private trackStuck(packet: TrackStuckEvent): void {
+    const track = this.playedTrack(packet.track);
+    const current = this.isCurrent(packet.track);
+    const { commands } = this;
 
     /**
      *
      * @event stuck
      */
     this.manager.emit("stuck", this, track, packet);
-    if (!track || commands !== this.commands) return;
+    if (!current || commands !== this.commands) return;
 
     // Lavalink does not end a stuck track by itself.
     if (this.queue[0] === track) this.dequeue(1, false);
@@ -482,15 +504,13 @@ export class Player extends EventEmitter {
     this.manager.emit("queueEnd", this);
   }
 
-  /** Find the track an end event is about, so it keeps its requester. */
-  private takeEnded(packet: TrackEndEvent): Track {
-    const { previous } = this;
-    if (previous?.track === packet.track.encoded) {
-      this.previous = undefined;
-      return previous;
-    }
-    if (this.track?.track === packet.track.encoded) return this.track;
-    return new Track(packet.track);
+  /** The queued track an event is about, which has its requester. */
+  private playedTrack(data: TrackData): Track {
+    return this.plays.get(data.userData?.playId ?? NaN) ?? new Track(data);
+  }
+
+  private isCurrent(data: TrackData): boolean {
+    return this.track !== null && data.userData?.playId === this.playId;
   }
 }
 
