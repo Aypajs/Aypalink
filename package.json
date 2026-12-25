@@ -34,11 +34,11 @@
   },
   "bugs": "https://github.com/Aypajs/Aypalink/issues",
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
   },
   "homepage": "https://github.com/Aypajs/Aypalink",
   "dependencies": {
-    "ws": "^8.13.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/jest": "^29.5.2",
