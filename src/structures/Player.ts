@@ -91,7 +91,8 @@ export class Player extends EventEmitter {
     // this event will be useful for creating web player
     this.on("playerUpdate", (packet: { state: PlayerState }): void => {
       this.state = packet.state;
-      this.position = packet.state.position;
+      // Without a voice connection Lavalink can report 0 instead of the position.
+      if (packet.state.connected) this.position = packet.state.position;
     });
   }
 
