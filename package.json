@@ -38,7 +38,7 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "homepage": "https://github.com/Aypajs/Aypalink",
+  "homepage": "https://aypajs.github.io/Aypalink/",
   "dependencies": {
     "ws": "^8.23.0"
   },
