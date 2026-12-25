@@ -1,7 +1,7 @@
 import { LoadResult, PlaylistInfo, TrackException } from "../types";
-import Track from "./Track";
+import { Track } from "./Track";
 
-export default class Response {
+export class Response {
   public loadType: LoadResult["loadType"];
   /** Every loaded track. Empty when nothing matched or loading failed. */
   public tracks: Track[];

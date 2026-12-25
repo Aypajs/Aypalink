@@ -10,8 +10,9 @@
   "scripts": {
     "build": "tsc",
     "lint": "eslint --ext .ts ./src",
-    "publish:stable": "yarn build && yarn publish --access=public",
-    "publish:beta": "yarn build && yarn publish --tag beta --access=public",
+    "prepack": "yarn build",
+    "publish:stable": "yarn publish --access=public",
+    "publish:beta": "yarn publish --tag beta --access=public",
     "test": "jest --coverage",
     "test:watch": "jest --watch"
   },
@@ -33,6 +34,7 @@
     "url": "https://github.com/Aypajs/Aypalink.git"
   },
   "bugs": "https://github.com/Aypajs/Aypalink/issues",
+  "packageManager": "yarn@1.22.22",
   "engines": {
     "node": ">=18.0.0"
   },

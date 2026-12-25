@@ -1,6 +1,6 @@
 import { TrackData } from "../types";
 
-export default class Track {
+export class Track {
   /** The encoded track string, as used by Lavalink. */
   public track: string;
   public title: string;

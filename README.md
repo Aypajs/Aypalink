@@ -12,7 +12,7 @@ Lavalink's built-in YouTube source is deprecated. To play from YouTube, install 
 ## Installation
 
 ```sh
-npm install aypalink
+yarn add aypalink
 ```
 
 ## Example
@@ -81,6 +81,8 @@ client.on(Events.MessageCreate, async (message) => {
 
 client.login(process.env.DISCORD_TOKEN);
 ```
+
+In an ES module project, use `import { Manager } from "aypalink";` instead of `require`.
 
 ## Node options
 

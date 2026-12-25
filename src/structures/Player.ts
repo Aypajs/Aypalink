@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 import { Manager } from "./Manager";
 import { Node } from "./Node";
-import Track from "./Track";
+import { Track } from "./Track";
 import {
   LavalinkEvent,
   PlayerOptions,

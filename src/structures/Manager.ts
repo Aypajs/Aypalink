@@ -12,8 +12,8 @@ import {
 } from "../types";
 import { Player, idOf } from "./Player";
 import { Node } from "./Node";
-import Response from "./Response";
-import Track from "./Track";
+import { Response } from "./Response";
+import { Track } from "./Track";
 
 /** How long to wait for a REST response. Large playlists can take a while. */
 const REQUEST_TIMEOUT = 30e3;
