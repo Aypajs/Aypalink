@@ -1,197 +1,188 @@
 import { EventEmitter } from "events";
 import { Manager } from "./Manager";
 import { Node } from "./Node";
-import { LavaLinkOptions, PlayerOptions, VoiceChannelStruct } from "../types";
+import Track from "./Track";
+import {
+  LavalinkEvent,
+  PlayerOptions,
+  PlayerState,
+  PlayerUpdate,
+  TrackEndEvent,
+  VoiceChannelStruct,
+  VoiceState,
+} from "../types";
 
 /**
  * The Player class, this handles everything to do with the guild sides of things, like playing, stoping, pausing, resuming etc
  * @prop { Manager } manager - Manager class
  * @prop { Node } node - Node class
- * @prop { Guild } guildId - The guild for the player.
- * @prop { VoiceChannel } voiceChannel - The voice channel for the player.
+ * @prop { Guild } guild - The guild id for the player.
+ * @prop { VoiceChannel } voiceChannel - The voice channel id for the player.
  * @prop { TextChannel } textChannel - The text channel for the player.
- * @prop { state } state -
- * @prop { TrackRepeat } trackRepeat -
- * @prop { QueueRepeat } queueRepeat -
- * @prop { Playing } playing -
- * @prop { Paused } paused -
- * @prop { Track } track -
- * @prop { VoiceUpdateState } VoiceUpdateState -
- * @prop { Position } position -
- * @prop { Volume } volume -
- * @prop { Queue } queue -
- * @prop { Bands } bands -
+ * @prop { State } state - The last player state sent by Lavalink
+ * @prop { TrackRepeat } trackRepeat - Whether the current track repeats
+ * @prop { QueueRepeat } queueRepeat - Whether finished tracks return to the end of the queue
+ * @prop { Playing } playing - Whether a track is playing and not paused
+ * @prop { Paused } paused - Whether the player is paused
+ * @prop { Track } track - The current track, or null
+ * @prop { Voice } voice - The Discord voice connection details
+ * @prop { Position } position - The track position in milliseconds
+ * @prop { Volume } volume - The volume, 100 by default
+ * @prop { Queue } queue - The tracks to play, starting with the current one
  */
 export class Player extends EventEmitter {
   public manager: Manager;
   public node: Node;
 
-  public guild: string | object;
-  public voiceChannel?: string | object;
+  public readonly guild: string;
+  public voiceChannel?: string;
   public textChannel?: string | object;
 
-  public position: number;
-  public volume: number;
-  public paused: boolean;
-  public playing: boolean;
+  public position = 0;
+  public volume = 100;
+  public paused = false;
+  public playing = false;
 
-  // eslint-disable-next-line @typescript-eslint/ban-types
-  public track: {};
-  public queue: string[];
+  public track: Track | null = null;
+  public queue: Track[] = [];
 
-  public trackRepeat: boolean;
-  public queueRepeat: boolean;
+  public trackRepeat = false;
+  public queueRepeat = false;
 
-  public state: {
-    volume: number;
-    equalizer: number[];
+  public state: PlayerState = {
+    time: 0,
+    position: 0,
+    connected: false,
+    ping: -1,
   };
 
-  public bands?: number;
+  public voice?: VoiceState;
 
-  public VoiceUpdateState?: {
-    sessionId: string;
-    event: unknown;
-  };
+  private sentVoice?: VoiceState;
+  /** A track that was replaced or stopped, until its end event arrives. */
+  private previous?: Track;
+  private readonly selfMute: boolean;
+  private readonly selfDeaf: boolean;
 
   constructor(node: Node, options: VoiceChannelStruct, manager: Manager) {
     super();
 
     this.manager = manager;
     this.node = node;
-    this.guild = options.guild?.id ?? options.guild;
-    this.voiceChannel = options.voiceChannel?.id ?? options.voiceChannel;
-    this.textChannel = options.textChannel ?? null;
-    this.state = {
-      volume: 100,
-      equalizer: [],
-    };
-    this.trackRepeat = false;
-    this.queueRepeat = false;
-    this.playing = false;
-    this.paused = false;
-    this.track = {};
-    this.VoiceUpdateState = undefined;
-    this.position = 0;
-    this.volume = 100;
-    this.queue = [];
+    this.guild = idOf(options.guild);
+    this.voiceChannel = idOf(options.voiceChannel);
+    this.textChannel = options.textChannel;
+    this.selfMute = options.selfMute ?? false;
+    this.selfDeaf = options.selfDeaf ?? false;
 
-    this.on("event", (data): void => this.lavalinkEvents(data));
+    this.on("event", (packet: LavalinkEvent): void => this.handleEvent(packet));
     // this event will be useful for creating web player
-    this.on("playerUpdate", (packet): void => {
-      this.state = {
-        volume: this.state.volume,
-        equalizer: this.state.equalizer,
-        ...packet.state,
-      };
+    this.on("playerUpdate", (packet: { state: PlayerState }): void => {
+      this.state = packet.state;
+      this.position = packet.state.position;
     });
   }
 
   /**
-   * Play a track
+   * Play the first track in the queue
    * @param options -
-   * @returns {this | null}
+   * @returns {Promise<this | null>} null when the queue is empty
    */
-  public play(options: PlayerOptions = {}): this | null {
-    const sound = this.queue[0];
-    if (!sound) {
-      return null;
+  public async play(options: PlayerOptions = {}): Promise<this | null> {
+    const track = this.queue[0];
+    if (!track) return null;
+    if (options.noReplace && this.track) return this;
+
+    const replaced = this.track;
+    if (replaced) this.previous = replaced;
+    // Set before the request, as the start event can arrive before its response.
+    this.track = track;
+
+    const volume = options.volume ?? this.volume;
+    const paused = options.pause ?? false;
+    const position = options.startTime ?? 0;
+    try {
+      await this.update({
+        track: { encoded: track.track },
+        position,
+        volume,
+        paused,
+      });
+    } catch (error) {
+      if (this.track === track) {
+        this.track = replaced;
+        this.previous = undefined;
+        this.playing = replaced !== null && !this.paused;
+      }
+      throw error;
     }
-    this.playing = true;
-    this.track = sound;
-    this.node.send({
-      op: "play",
-      guildId: this.guild,
-      track: (sound as unknown as { track: string }).track,
-      startTime: options?.startTime ?? 0,
-      volume: options?.volume ?? 100,
-      noReplace: options?.noReplace ?? false,
-      pause: options?.pause ?? false,
-    });
+
+    this.volume = volume;
+    // The track may have been stopped or replaced while waiting.
+    if (this.track === track) {
+      this.position = position;
+      this.paused = paused;
+      this.playing = !paused;
+    }
     return this;
   }
 
   /**
-   * Stops the current track
-   * @param amount -
-   * @returns {this}
+   * Stop the current track. The queue is kept, so play() starts it again.
+   * @returns {Promise<this>}
    */
-  public stop(amount?: number): this {
-    if (typeof amount === "number" && amount > 1) {
-      if (amount > this.queue.length)
-        throw new RangeError("Cannot skip more than the queue length.");
+  public async stop(): Promise<this> {
+    await this.update({ track: { encoded: null } });
 
-      this.queue.splice(0, amount - 1);
-    }
-
-    this.node.send({
-      op: "stop",
-      guildId: this.guild,
-    });
-
+    if (this.track) this.previous = this.track;
+    this.reset();
     return this;
   }
 
   /**
    * Pause/Resume the current track
    * @param state -
-   * @returns {this}
+   * @returns {Promise<this>}
    */
-  public pause(state: boolean): this {
+  public async pause(state: boolean): Promise<this> {
     if (typeof state !== "boolean")
-      throw new RangeError("Pause function must be pass with boolean value.");
+      throw new TypeError("Pause state must be a boolean.");
+    if (this.paused === state || !this.track) return this;
 
-    if (this.paused === state || !this.queue.length) return this;
+    await this.update({ paused: state });
 
-    this.playing = !state;
     this.paused = state;
-
-    this.node.send({
-      op: "pause",
-      guildId: this.guild,
-      pause: state,
-    });
-
+    this.playing = !state && this.track !== null;
     return this;
   }
 
   /**
    * Seeks the current track to a certain position
-   * @param position -
-   * @returns {this}
+   * @param position - The position in milliseconds
+   * @returns {Promise<this>}
    */
-  public seek(position: number): this {
-    position = Number(position);
+  public async seek(position: number): Promise<this> {
+    if (!Number.isFinite(position) || position < 0)
+      throw new RangeError("Position must be a positive number.");
 
-    if (isNaN(position)) throw new RangeError("Position must be a number.");
+    await this.update({ position: Math.floor(position) });
 
-    this.position = position;
-    this.node.send({
-      op: "seek",
-      guildId: this.guild,
-      position,
-    });
-
+    this.position = Math.floor(position);
     return this;
   }
 
   /**
-   * Set the volume, only for the current track
-   * @param volume - Volume level, by default 100
-   * @returns {this}
+   * Set the volume. It is kept for the following tracks.
+   * @param volume - Volume level from 0 to 1000, by default 100
+   * @returns {Promise<this>}
    */
-  public setVolume(volume: number): this {
-    volume = Number(volume);
+  public async setVolume(volume: number): Promise<this> {
+    if (!Number.isInteger(volume) || volume < 0 || volume > 1000)
+      throw new RangeError("Volume must be a whole number from 0 to 1000.");
 
-    if (isNaN(volume)) throw new RangeError("Volume level must be a number");
+    await this.update({ volume });
 
     this.volume = volume;
-
-    this.node.send({
-      op: "volume",
-      guildId: this.guild,
-      volume: this.volume,
-    });
     return this;
   }
 
@@ -253,139 +244,188 @@ export class Player extends EventEmitter {
 
   /**
    * Connect to the voice channel
-   * @param data
-   * @returns {this}
+   * @param voice - The voice connection details received from Discord
+   * @returns {Promise<this>}
    */
-  public connect(data: { sessionId: string; event: unknown }): this {
-    this.VoiceUpdateState = data;
-    this.node.send({
-      op: "voiceUpdate",
-      guildId: this.guild,
-      region: "us",
-      ...data,
-    });
+  public async connect(voice: VoiceState): Promise<this> {
+    this.voice = voice;
+    // While the node is down this waits for restore().
+    if (!this.node.connected || sameVoice(voice, this.sentVoice)) return this;
+
+    this.sentVoice = voice;
+    try {
+      await this.update({ voice });
+    } catch (error) {
+      this.sentVoice = undefined;
+      throw error;
+    }
     return this;
+  }
+
+  /**
+   * Bring the node up to date with this player after it reconnects
+   * @param resumed - Whether Lavalink still has the player
+   */
+  public async restore(resumed: boolean): Promise<void> {
+    if (resumed) {
+      if (this.voice) await this.connect(this.voice);
+      return;
+    }
+
+    this.sentVoice = this.voice;
+    await this.update({
+      voice: this.voice,
+      volume: this.volume,
+      ...(this.track && {
+        track: { encoded: this.track.track },
+        position: this.position,
+        paused: this.paused,
+      }),
+    });
   }
 
   /**
    * Disconnect from the voice channel
-   * @returns {this | null}
+   * @returns {this}
    */
-  public disconnect(): this | null {
+  public disconnect(): this {
     if (!this.voiceChannel) return this;
 
-    if (this.paused) {
-      this.pause(false);
-    }
-    this.manager.send({
-      op: 4,
-      d: {
-        guild_id: this.guild,
-        channel_id: null,
-        self_mute: false,
-        self_deaf: false,
-      },
-    });
-
     this.voiceChannel = undefined;
+    this.updateVoiceChannel();
     return this;
   }
 
   /**
-   * Destroy any connection from lavalink
+   * Leave the voice channel and remove the player
    */
-  public destroy(): void {
-    this.disconnect();
-    this.node.send({
-      op: "destroy",
-      guildId: this.guild,
-    });
+  public async destroy(): Promise<void> {
+    if (this.manager.players.get(this.guild) !== this) return;
 
+    this.manager.players.delete(this.guild);
+    this.disconnect();
+    this.reset();
     this.manager.emit("playerDestroy", this);
-    this.manager.players.delete(this.guild as string);
+
+    if (this.node.connected)
+      await this.manager.request(this.node, this.endpoint, {
+        method: "DELETE",
+      });
   }
 
-  /**
-   *
-   * @param data -
-   * @returns
-   */
-  public lavalinkEvents(data: LavaLinkOptions): void {
-    switch (data.type) {
+  private get endpoint(): string {
+    return `sessions/${this.node.sessionId}/players/${this.guild}`;
+  }
+
+  private async update(body: PlayerUpdate): Promise<void> {
+    if (!this.node.connected)
+      throw new Error(`Node ${this.node.id} is not connected.`);
+
+    await this.manager.request(this.node, this.endpoint, {
+      method: "PATCH",
+      body,
+    });
+  }
+
+  /** Ask Discord to join `voiceChannel`, or to leave when there is none. */
+  private updateVoiceChannel(): void {
+    this.manager.send({
+      op: 4,
+      d: {
+        guild_id: this.guild,
+        channel_id: this.voiceChannel ?? null,
+        self_mute: this.selfMute,
+        self_deaf: this.selfDeaf,
+      },
+    });
+  }
+
+  private reset(): void {
+    this.track = null;
+    this.playing = false;
+    this.paused = false;
+    this.position = 0;
+  }
+
+  private handleEvent(packet: LavalinkEvent): void {
+    switch (packet.type) {
       case "TrackStartEvent":
+        /**
+         *
+         * @event start
+         */
         this.manager.emit("start", this, this.track);
         break;
       case "TrackEndEvent":
-        if (this.trackRepeat) {
-          this.play();
-          return;
-        }
-        if (
-          this.queueRepeat &&
-          this.queue.length <= 1 &&
-          data.reason === "FINISHED"
-        ) {
-          this.play();
-          return;
-        }
-        if (this.queue.length <= 1 && data.reason === "FINISHED") {
-          this.manager.emit("end", this, this.track);
-          this.queue = [];
-          this.stop();
-          this.playing = false;
-          this.paused = false;
-          return;
-        }
-
-        /**
-         *
-         * @event end
-         */
-        this.manager.emit("end", this, this.track);
+        this.trackEnd(packet);
         break;
       case "TrackExceptionEvent":
-        this.queue.shift();
-
         /**
+         *
          * @event exception
          */
-        this.manager.emit("exception", this, this.track, data);
+        this.manager.emit("exception", this, this.track, packet);
         break;
       case "TrackStuckEvent":
-        this.queue.shift();
-
         /**
          *
-         * @event struck
+         * @event stuck
          */
-        this.manager.emit("struck", this, this.track, data);
+        this.manager.emit("stuck", this, this.track, packet);
         break;
       case "WebSocketClosedEvent":
-        if ([4015, 4009].includes(data.code)) {
-          this.manager.send({
-            op: 4,
-            d: {
-              guild_id: data.guildId,
-              channel_id:
-                (this.voiceChannel as { id?: string })?.id ?? this.voiceChannel,
-              self_mute: false,
-              self_deaf: false,
-            },
-          });
-        }
-
-        /**
-         *
-         * @event error
-         */
-
-        this.manager.emit("error", this, data);
+        // The same voice details may be needed again to reconnect.
+        this.sentVoice = undefined;
+        if ([4015, 4009].includes(packet.code)) this.updateVoiceChannel();
+        this.manager.reportError(this, packet);
         break;
       default:
+        /**
+         *
+         * @event warn
+         */
         this.manager.emit(
           "warn",
-          `An unknown event was passed, event: ${data.type}`
+          `An unknown event was passed, event: ${
+            (packet as { type: string }).type
+          }`
         );
     }
   }
+
+  private trackEnd(packet: TrackEndEvent): void {
+    const ended = this.takeEnded(packet);
+    if (ended === this.track) this.reset();
+
+    /**
+     *
+     * @event end
+     */
+    this.manager.emit("end", this, ended, packet);
+  }
+
+  /** Find the track an end event is about, so it keeps its requester. */
+  private takeEnded(packet: TrackEndEvent): Track {
+    const { previous } = this;
+    if (previous?.track === packet.track.encoded) {
+      this.previous = undefined;
+      return previous;
+    }
+    if (this.track?.track === packet.track.encoded) return this.track;
+    return new Track(packet.track);
+  }
+}
+
+/** Discord ids can be given directly or as an object that has one. */
+export function idOf(value: string | { id: string }): string {
+  return typeof value === "string" ? value : value.id;
+}
+
+function sameVoice(a: VoiceState, b?: VoiceState): boolean {
+  return (
+    a.token === b?.token &&
+    a.endpoint === b.endpoint &&
+    a.sessionId === b.sessionId &&
+    a.channelId === b.channelId
+  );
 }

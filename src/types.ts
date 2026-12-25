@@ -1,5 +1,3 @@
-import { Player } from "./structures/Player";
-
 export interface TrackData {
   encoded: string;
   info: {
@@ -45,41 +43,95 @@ export interface RequestOptions {
   body?: unknown;
 }
 
-export interface StatsTypes {
-  id?: string;
-  host: string;
-  connected: boolean;
-  stats: {
-    cpu: {
-      systemLoad: number;
-      cores: number;
-    };
+export interface NodeStats {
+  players: number;
+  playingPlayers: number;
+  uptime: number;
+  memory: {
+    free: number;
+    used: number;
+    allocated: number;
+    reservable: number;
   };
+  cpu: {
+    cores: number;
+    systemLoad: number;
+    lavalinkLoad: number;
+  };
+  /** Null when the node has not been playing long enough to measure. */
+  frameStats: {
+    sent: number;
+    nulled: number;
+    deficit: number;
+  } | null;
 }
 
+/** The data of a Discord VOICE_STATE_UPDATE event. */
 export interface VoiceStateUpdate {
   user_id: string;
-  channel_id: string;
+  channel_id: string | null;
+  guild_id?: string;
+  session_id: string;
+}
+
+/** The data of a Discord VOICE_SERVER_UPDATE event. */
+export interface VoiceServerUpdate {
   guild_id: string;
+  token: string;
+  /** Null while the voice server is unavailable. */
+  endpoint: string | null;
+}
+
+/** What Lavalink needs to connect to a Discord voice server. */
+export interface VoiceState {
+  token: string;
+  endpoint: string;
+  sessionId: string;
+  channelId: string;
+}
+
+/** A Discord gateway payload that joins, moves or leaves a voice channel. */
+export interface VoicePayload {
+  op: 4;
+  d: {
+    guild_id: string;
+    channel_id: string | null;
+    self_mute: boolean;
+    self_deaf: boolean;
+  };
 }
 
 export interface VoiceChannelStruct {
-  guild: {
-    id: string;
-  };
-  textChannel: string | object;
-  voiceChannel?: {
-    id: string;
-  };
+  guild: string | { id: string };
+  voiceChannel: string | { id: string };
+  textChannel?: string | object;
   selfMute?: boolean;
   selfDeaf?: boolean;
 }
 
 export interface PlayerOptions {
+  /** Where to start, in milliseconds. */
   startTime?: number;
+  /** Defaults to the current player volume. */
   volume?: number;
+  /** Do nothing when a track is already playing. */
   noReplace?: boolean;
   pause?: boolean;
+}
+
+export interface PlayerState {
+  time: number;
+  position: number;
+  connected: boolean;
+  ping: number;
+}
+
+export interface PlayerUpdate {
+  track?: { encoded: string | null };
+  position?: number;
+  volume?: number;
+  paused?: boolean;
+  voice?: VoiceState;
 }
 
 export interface NodeOptions {
@@ -88,18 +140,45 @@ export interface NodeOptions {
   port: number;
   password: string;
   secure?: boolean;
-  resumeKey: string | null;
+  /** Resume the session, and its players, after a dropped connection. */
+  resume?: boolean;
+  /** Seconds Lavalink keeps a dropped session alive. Defaults to 120. */
   resumeTimeout?: number;
+  /** Failed attempts in a row before giving up. Unlimited by default. */
   retryAmount?: number;
+  /** Milliseconds between connection attempts. Defaults to 30 000. */
   retryDelay?: number;
 }
 
-export interface LavaLinkOptions {
-  type: string;
-  reason: string;
-  code: number;
+export interface TrackEndEvent {
+  type: "TrackEndEvent";
   guildId: string;
+  track: TrackData;
+  reason: "finished" | "loadFailed" | "stopped" | "replaced" | "cleanup";
 }
+
+export type LavalinkEvent =
+  | { type: "TrackStartEvent"; guildId: string; track: TrackData }
+  | TrackEndEvent
+  | {
+      type: "TrackExceptionEvent";
+      guildId: string;
+      track: TrackData;
+      exception: TrackException;
+    }
+  | {
+      type: "TrackStuckEvent";
+      guildId: string;
+      track: TrackData;
+      thresholdMs: number;
+    }
+  | {
+      type: "WebSocketClosedEvent";
+      guildId: string;
+      code: number;
+      reason: string;
+      byRemote: boolean;
+    };
 
 export interface RoutePlannerStatus {
   class: string | null;
@@ -122,6 +201,6 @@ export interface RoutePlannerStatus {
 }
 
 export interface ManagerOptions {
-  send?: Function;
-  player?: Player;
+  /** Sends a payload to the Discord gateway shard of its guild. */
+  send: (payload: VoicePayload) => void;
 }

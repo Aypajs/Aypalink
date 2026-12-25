@@ -1,261 +1,195 @@
 import WebSocket from "ws";
 import { Manager } from "./Manager";
-import { NodeOptions } from "../types";
+import { NodeOptions, NodeStats } from "../types";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { name, version } = require("../../package.json");
 
 /**
  *
- * @prop { ID } id - The node id/name for the host
+ * @prop { ID } id - The node id, `host:port` by default
  * @prop { Host } host - The host IP to access lavalink
  * @prop { Port } port - The port to connect
- * @prop { Password } password - The passowrd for the node connection
- * @prop { Secure } secure -
- * @prop { RetryAmount } retryAmount -
- * @prop { RetryDelay } retryDelay -
- * @prop { ResumeKey } resumeKey -
- * @prop { ResumeTimeout } resumeTimeout -
+ * @prop { Password } password - The password for the node connection
+ * @prop { Secure } secure - Whether to connect over TLS
+ * @prop { Resume } resume - Whether to resume the session after a dropped connection
+ * @prop { ResumeTimeout } resumeTimeout - Seconds Lavalink keeps a dropped session alive
+ * @prop { RetryAmount } retryAmount - Failed attempts in a row before giving up, unlimited by default
+ * @prop { RetryDelay } retryDelay - Milliseconds between connection attempts
+ * @prop { SessionId } sessionId - The Lavalink session id, set once the node is ready
  * @prop { Stats } stats - The node status object
- * @prop { Connected } connected - Checks if the player is connected
- * @prop { Retry } retry -
+ * @prop { Connected } connected - Whether the node is ready to use
  * @prop { WS } ws - Websocket
- * @prop { PacketQueue } packetQueue -
- * @prop { Manager } manager -
+ * @prop { Manager } manager - Manager class
  */
 export class Node {
-  public id?: string;
+  public readonly id: string;
   public host: string;
   public port: number;
   public password: string;
   public secure: boolean;
-  public resumeKey: string | null;
+  public resume: boolean;
   public resumeTimeout: number;
   public retryAmount: number;
   public retryDelay: number;
 
-  public stats: {
-    players: number;
-    playingPlayers: number;
-    uptime: number;
-    memory: {
-      free: number;
-      used: number;
-      allocated: number;
-      reservable: number;
-    };
-    cpu: {
-      cores: number;
-      systemLoad: number;
-      lavalinkLoad: number;
-    };
-    frameStats: {
-      sent: number;
-      nulled: number;
-      deficit: number;
-    };
-  };
-
-  public connected: boolean;
-
-  public retry?: ReturnType<typeof setTimeout>;
-
+  public sessionId?: string;
+  public stats: NodeStats;
+  public connected = false;
   public ws?: WebSocket;
-  public packetQueue: string[];
-
   public manager: Manager;
 
-  constructor(
-    manager: Manager,
-    options: NodeOptions = {
-      host: "",
-      port: 2333,
-      password: "youshallnotpass",
-      resumeKey: null,
-    }
-  ) {
+  private retry?: ReturnType<typeof setTimeout>;
+  private attempts = 0;
+
+  constructor(manager: Manager, options: NodeOptions) {
     this.manager = manager;
-    this.id = options?.id ?? this.generateRandomNode(10);
+    this.id = options.id ?? `${options.host}:${options.port}`;
     this.host = options.host;
     this.port = options.port;
-    this.password = options?.password ?? "";
-    this.secure = options?.secure ?? false;
-    this.retryDelay = options?.retryDelay ?? 30e3;
-    this.resumeKey = options?.resumeKey ?? null;
-    this.retryAmount = 5;
-    this.resumeTimeout = options?.resumeTimeout ?? 120;
-
+    this.password = options.password;
+    this.secure = options.secure ?? false;
+    this.resume = options.resume ?? false;
+    this.resumeTimeout = options.resumeTimeout ?? 120;
+    this.retryAmount = options.retryAmount ?? Infinity;
+    this.retryDelay = options.retryDelay ?? 30e3;
     this.stats = {
       players: 0,
       playingPlayers: 0,
       uptime: 0,
-      memory: {
-        free: 0,
-        used: 0,
-        allocated: 0,
-        reservable: 0,
-      },
-      cpu: {
-        cores: 0,
-        systemLoad: 0,
-        lavalinkLoad: 0,
-      },
-      frameStats: {
-        sent: 0,
-        nulled: 0,
-        deficit: 0,
-      },
+      memory: { free: 0, used: 0, allocated: 0, reservable: 0 },
+      cpu: { cores: 0, systemLoad: 0, lavalinkLoad: 0 },
+      frameStats: null,
     };
-    this.connected = false;
-    this.ws = undefined;
-    this.packetQueue = [];
-  }
-
-  public connect(): void {
-    if (this.ws) this.ws.close();
-
-    const headers = {
-      Authorization: this.password,
-      "User-Id": this.manager.user,
-      "Client-Name": `${name}/${version}`,
-    };
-
-    if (this.resumeKey)
-      Object.assign(headers, { "Resume-Key": this.resumeKey });
-
-    this.ws = new WebSocket(
-      `ws${this.secure ? "s" : ""}:${this.host}:${this.port}/`,
-      { headers }
-    );
-
-    this.ws.on("open", this.open.bind(this));
-    this.ws.on("error", this.error.bind(this));
-    this.ws.on("message", this.message.bind(this));
-    this.ws.on("close", this.close.bind(this));
   }
 
   /**
-   * {Private}
+   * Open the websocket, replacing any existing connection
    */
-  private open() {
-    if (this.retry) clearTimeout(this.retry);
+  public connect(): void {
+    this.closeSocket();
 
-    if (this.resumeKey) {
-      this.send({
-        op: "configureResuming",
-        key: this.resumeKey,
-        timeout: this.resumeTimeout,
-      });
+    const headers: Record<string, string> = {
+      Authorization: this.password,
+      "User-Id": this.manager.user ?? "",
+      "Client-Name": `${name}/${version}`,
+    };
+    if (this.resume && this.sessionId) headers["Session-Id"] = this.sessionId;
+
+    this.ws = new WebSocket(
+      `ws${this.secure ? "s" : ""}://${this.host}:${this.port}/v4/websocket`,
+      { headers }
+    );
+    this.ws.on("message", (data) => this.message(data.toString()));
+    this.ws.on("close", (code) => this.close(code));
+    // ws always emits "close" after "error", so only "close" reconnects.
+    this.ws.on("error", (error) => this.manager.reportError(this, error));
+  }
+
+  /**
+   * Disconnect and remove the node, along with the players it was hosting
+   * @param reason -
+   */
+  public destroy(reason = "destroy"): void {
+    this.closeSocket(reason);
+    this.manager.nodes.delete(this.id);
+    for (const player of [...this.manager.players.values()])
+      if (player.node === this) void player.destroy();
+  }
+
+  private closeSocket(reason?: string): void {
+    clearTimeout(this.retry);
+    this.connected = false;
+    if (!this.ws) return;
+
+    this.ws.removeAllListeners();
+    // Closing a socket that is still connecting emits an error.
+    this.ws.on("error", () => undefined);
+    this.ws.close(1000, reason);
+    this.ws = undefined;
+  }
+
+  private message(data: string): void {
+    let packet;
+    try {
+      packet = JSON.parse(data);
+    } catch (error) {
+      this.manager.reportError(this, error);
+      return;
     }
+
+    if (packet.op === "ready") this.ready(packet);
+    if (packet.op === "stats") this.stats = packet;
+    if (packet.guildId)
+      this.manager.players.get(packet.guildId)?.emit(packet.op, packet);
+
+    /**
+     *
+     * @event raw
+     */
+    this.manager.emit("raw", { ...packet, node: this });
+  }
+
+  private ready(packet: { sessionId: string; resumed: boolean }): void {
+    this.sessionId = packet.sessionId;
+    this.connected = true;
+    this.attempts = 0;
+
+    if (this.resume)
+      this.manager
+        .request(this, `sessions/${this.sessionId}`, {
+          method: "PATCH",
+          body: { resuming: true, timeout: this.resumeTimeout },
+        })
+        .catch((error) => this.manager.reportError(this, error));
+
+    for (const player of this.manager.players.values())
+      if (player.node === this)
+        player
+          .restore(packet.resumed)
+          .catch((error) => this.manager.reportError(player, error));
 
     /**
      *
      * @event ready
      */
     this.manager.emit("ready", this);
-    this.connected = true;
   }
 
-  /**
-   * {Private}
-   * @param payload
-   */
-  private message(payload: Buffer): void {
-    if (Array.isArray(payload)) payload = Buffer.concat(payload);
-    else if (payload instanceof ArrayBuffer) payload = Buffer.from(payload);
+  private close(code: number): void {
+    this.connected = false;
+    this.ws = undefined;
 
-    const packet = JSON.parse(payload as unknown as string);
-    if (packet.op && packet.op === "stats") {
-      this.stats = { ...packet };
-    }
-
-    const player = this.manager.players.get(packet.guildId);
-    if (packet.guildId && player) player.emit(packet.op, packet);
-
-    packet.node = this;
+    // Scheduled first so that a listener can cancel it by destroying the node.
+    this.reconnect();
 
     /**
      *
-     * @event raw
+     * @event disconnect
      */
-    this.manager.emit("raw", packet);
-  }
-
-  /**
-   *
-   * @param code
-   * @returns {void}
-   */
-  private close(code: number): void {
     this.manager.emit("disconnect", code, this);
-    if (code !== 1000) return this.reconnect();
   }
 
-  /**
-   * {Private} Called when an error is received from a Lavalink node34wq
-   * @param code
-   * @returns {void}
-   */
-  private error(code: number): void {
-    this.manager.emit("error", this, code);
-    this.reconnect();
-    return;
-  }
+  private reconnect(): void {
+    if (this.attempts >= this.retryAmount) {
+      this.attempts = 0;
+      this.manager.reportError(
+        this,
+        new Error(
+          `Could not reach node ${this.id} after ${this.retryAmount} retries.`
+        )
+      );
+      return;
+    }
 
-  /**
-   * Reconnect to the websocket
-   */
-  public reconnect(): void {
+    this.attempts++;
     this.retry = setTimeout(() => {
-      this.connected = false;
-      this.ws?.removeAllListeners();
-      this.ws = undefined;
+      /**
+       *
+       * @event reconnecting
+       */
       this.manager.emit("reconnecting", this);
       this.connect();
     }, this.retryDelay);
-  }
-
-  /**
-   *
-   * @param reason
-   */
-  public destroy(reason = "destroy"): void {
-    this.ws?.close(1000, reason);
-    this.ws = undefined;
-    this.manager.nodes.delete(this.host ?? this.id);
-  }
-
-  /**
-   * JSON Stringify all packets and push the to the queue
-   * @param payload - An object but can be anything
-   * @returns {number | void}
-   */
-  public send(payload: object): number | void {
-    const packet = JSON.stringify(payload);
-    if (!this.connected) return this.packetQueue.push(packet);
-
-    return this.sendPacket(packet);
-  }
-
-  /**
-   * {Private}
-   * @param payload
-   */
-  private sendPacket(payload: string): void {
-    this.ws?.send(payload, (e) => {
-      if (e) return e;
-      return null;
-    });
-  }
-
-  private generateRandomNode(length: number): string {
-    const characters =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    const charactersLength = characters.length;
-    let reuslt = "Node ";
-    for (let i = 0; i < length - 4; i++) {
-      reuslt += characters.charAt(Math.floor(Math.random() * charactersLength));
-    }
-    return reuslt;
   }
 }

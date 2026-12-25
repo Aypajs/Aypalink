@@ -3,14 +3,14 @@ import {
   NodeOptions,
   ManagerOptions,
   VoiceChannelStruct,
+  VoiceServerUpdate,
   VoiceStateUpdate,
-  StatsTypes,
   LoadResult,
   RequestOptions,
   RoutePlannerStatus,
   TrackData,
 } from "../types";
-import { Player } from "./Player";
+import { Player, idOf } from "./Player";
 import { Node } from "./Node";
 import Response from "./Response";
 import Track from "./Track";
@@ -20,92 +20,76 @@ const REQUEST_TIMEOUT = 30e3;
 
 /**
  *
- * @prop { Client } client -
+ * @prop { Client } client - The Discord client
  * @prop { ListOfNodes } listOfNodes - {Private}
- * @prop { Nodes } nodes -
- * @prop { Players } players -
- * @prop { VoiceStates } voiceStates -
- * @prop { VoiceServers } voiceServers -
- * @prop { User } user -
- * @prop { Send } send -
- * @prop { Player } player -
+ * @prop { Nodes } nodes - Nodes by id
+ * @prop { Players } players - Players by guild id
+ * @prop { VoiceStates } voiceStates - The bot's voice states by guild id
+ * @prop { VoiceServers } voiceServers - Voice servers by guild id
+ * @prop { User } user - The user id of the bot
+ * @prop { Send } send - Sends a payload to the Discord gateway
  */
 export class Manager extends EventEmitter {
   public readonly client: unknown;
 
-  private listOfNodes: Array<string>;
+  private listOfNodes: NodeOptions[];
 
-  public nodes: Map<string, NodeOptions>;
-  public players: Map<string, Player>;
-  public voiceStates: Map<string, unknown>;
-  public voiceServers: Map<string, unknown>;
+  public nodes = new Map<string, Node>();
+  public players = new Map<string, Player>();
+  public voiceStates = new Map<string, VoiceStateUpdate>();
+  public voiceServers = new Map<string, VoiceServerUpdate>();
   public user?: string;
-  public send: Function;
-  public player?: Player;
+  public send: ManagerOptions["send"];
 
-  constructor(
-    client: unknown,
-    nodes: string[],
-    options: ManagerOptions = {
-      send: undefined,
-    }
-  ) {
+  constructor(client: unknown, nodes: NodeOptions[], options: ManagerOptions) {
     super();
     if (!client)
       throw new Error("Parameter Client is missing or an error occurred.");
-    if (!options.send)
+    if (!options?.send)
       throw new Error("Send is a required function inside manager class.");
 
     this.client = client;
     this.listOfNodes = nodes;
-
-    this.nodes = new Map<string, NodeOptions>();
-    this.players = new Map<string, Player>();
-    this.voiceStates = new Map<string, unknown>();
-    this.voiceServers = new Map<string, unknown>();
-
-    this.user = undefined;
     this.send = options.send;
   }
 
   /**
-   *
+   * Add a node and connect to it. A node that already exists is returned as is.
    * @param options -
    * @returns {Node}
    */
   public init(options: NodeOptions): Node {
     const node = new Node(this, options);
-    if (options.id) {
-      this.nodes.set(options.id, node);
-      node.connect();
-      return node;
-    }
-    this.nodes.set(options.host, node);
+    const existing = this.nodes.get(node.id);
+    if (existing) return existing;
+
+    this.nodes.set(node.id, node);
     node.connect();
     return node;
   }
 
   /**
-   *
+   * Get the player of a guild, or create one and join its voice channel
    * @param data -
-   * @returns {Player | NodeOptions}
+   * @returns {Player}
    */
-  public create(
-    data: VoiceChannelStruct = { guild: { id: "" }, textChannel: "" }
-  ): Player | NodeOptions {
-    const player = this.players.get(data.guild?.id ?? data.guild);
-    if (player) return player;
+  public create(data: VoiceChannelStruct): Player {
+    const guild = idOf(data.guild);
+    const existing = this.players.get(guild);
+    if (existing) return existing;
+
+    const player = new Player(this.bestNode(), data, this);
+    this.players.set(guild, player);
     this.send({
       op: 4,
       d: {
-        guild_id: data.guild?.id ?? data.guild,
-        channel_id: data.voiceChannel?.id ?? data.voiceChannel,
+        guild_id: guild,
+        channel_id: idOf(data.voiceChannel),
         self_mute: data.selfMute ?? false,
         self_deaf: data.selfDeaf ?? false,
       },
     });
-
-    return this.spawnPlayer(data);
+    return player;
   }
 
   /**
@@ -117,111 +101,84 @@ export class Manager extends EventEmitter {
     if (typeof clientID !== "string")
       throw new TypeError("client id must be a string.");
     this.user = clientID;
-    this.listOfNodes?.forEach((node) =>
-      this.init(node as unknown as NodeOptions)
-    );
+    this.listOfNodes.forEach((node) => this.init(node));
   }
 
   /**
-   *
+   * Handle the data of a VOICE_SERVER_UPDATE event
    * @param data -
-   * @returns {boolean}
+   * @returns {boolean} Whether the voice details were passed to a player
    */
-  public voiceServersUpdate(data: { guild_id: string }): boolean {
+  public voiceServersUpdate(data: VoiceServerUpdate): boolean {
     this.voiceServers.set(data.guild_id, data);
     return this.connectionProcess(data.guild_id);
   }
 
   /**
-   *
+   * Handle the data of a VOICE_STATE_UPDATE event
    * @param data -
-   * @returns {boolean | void}
+   * @returns {boolean} Whether the voice details were passed to a player
    */
-  public voiceStateUpdate(data: VoiceStateUpdate): boolean | void {
-    if (data.user_id !== this.user) return;
+  public voiceStateUpdate(data: VoiceStateUpdate): boolean {
+    if (data.user_id !== this.user || !data.guild_id) return false;
+
+    const player = this.players.get(data.guild_id);
+    if (player) player.voiceChannel = data.channel_id ?? undefined;
+
     if (data.channel_id) {
       this.voiceStates.set(data.guild_id, data);
-
       return this.connectionProcess(data.guild_id);
     }
     this.voiceServers.delete(data.guild_id);
     this.voiceStates.delete(data.guild_id);
-  }
-  /**
-   *
-   * @param packet -
-   * @return {void}
-   */
-  public packetUpdate(packet: { t: string; d: VoiceStateUpdate }): void {
-    if (packet.t === "VOICE_SERVER_UPDATE") this.voiceServersUpdate(packet.d);
-    if (packet.t === "VOICE_STATE_UPDATE") this.voiceStateUpdate(packet.d);
+    return false;
   }
 
   /**
-   *
+   * Pass every raw Discord gateway packet to this method
+   * @param packet -
+   */
+  public packetUpdate(packet: { t?: string | null; d?: unknown }): void {
+    if (packet.t === "VOICE_SERVER_UPDATE")
+      this.voiceServersUpdate(packet.d as VoiceServerUpdate);
+    if (packet.t === "VOICE_STATE_UPDATE")
+      this.voiceStateUpdate(packet.d as VoiceStateUpdate);
+  }
+
+  /**
+   * Connect a player once both voice events have arrived, in either order
    * @param guildId -
-   * @returns {boolean}
+   * @returns {boolean} Whether the voice details were passed to a player
    */
   public connectionProcess(guildId: string): boolean {
+    const player = this.players.get(guildId);
     const server = this.voiceServers.get(guildId);
-    const state = this.voiceStates.get(guildId) as { session_id: string };
+    const state = this.voiceStates.get(guildId);
+    if (!player || !server?.endpoint || !state?.channel_id) return false;
 
-    if (!server) return false;
-    const player = this.players.get(guildId) as Player;
-    if (!player) return false;
-
-    player.connect({
-      sessionId: state ? state.session_id : player.VoiceUpdateState!.sessionId,
-      event: server,
-    });
-
+    player
+      .connect({
+        token: server.token,
+        endpoint: server.endpoint,
+        sessionId: state.session_id,
+        channelId: state.channel_id,
+      })
+      .catch((error) => this.reportError(player, error));
     return true;
   }
 
   /**
-   *
-   * @returns {NodeOptions[]}
+   * Connected nodes, least loaded first
+   * @returns {Node[]}
    */
-  public get leastUsedNodes(): NodeOptions[] {
+  public get leastUsedNodes(): Node[] {
+    // Cores are 0 until the node has sent its first stats.
+    const load = ({ stats: { cpu } }: Node) =>
+      cpu.cores ? cpu.systemLoad / cpu.cores : 0;
+
     return [...this.nodes.values()]
-      .filter((node) => (node as Node as { connected: boolean }).connected)
-      .sort((a, b) => {
-        const aLoad: number = (a as unknown as StatsTypes).stats.cpu
-          ? ((a as unknown as StatsTypes).stats.cpu.systemLoad /
-              (a as unknown as StatsTypes).stats.cpu.cores) *
-            100
-          : 0;
-        const bLoad: number = (b as unknown as StatsTypes).stats.cpu
-          ? ((b as unknown as StatsTypes).stats.cpu.systemLoad /
-              (b as unknown as StatsTypes).stats.cpu.cores) *
-            100
-          : 0;
-
-        return aLoad - bLoad;
-      });
-  }
-
-  /**
-   *
-   * @param data -
-   * @returns {NodeOptions | Player}
-   */
-  public spawnPlayer(data: VoiceChannelStruct): NodeOptions | Player {
-    const guild = data.guild?.id ?? data.guild;
-    const spawnedNodes = this.nodes.get(guild as string);
-    if (spawnedNodes) return spawnedNodes;
-    if (this.leastUsedNodes.length === 0)
-      throw new Error("No nodes are connected.");
-
-    const node = this.nodes.get(
-      this.leastUsedNodes[0].id || this.leastUsedNodes[0].host
-    );
-    if (!node) throw new Error("No nodes are connected.");
-
-    const player = new Player(node as Node, data, this);
-    this.players.set(guild, player);
-
-    return player;
+      .filter((node) => node.connected)
+      .sort((a, b) => load(a) - load(b));
   }
 
   /**
@@ -341,7 +298,24 @@ export class Manager extends EventEmitter {
     return (text ? JSON.parse(text) : undefined) as T;
   }
 
-  private bestNode(): NodeOptions {
+  /**
+   * Emit an error without crashing the process when nothing listens for it
+   * @param source - The node or player the error came from
+   * @param error -
+   */
+  public reportError(source: Node | Player, error: unknown): void {
+    /**
+     *
+     * @event error
+     */
+    if (this.listenerCount("error")) this.emit("error", source, error);
+    else
+      process.emitWarning(
+        error instanceof Error ? error : `Aypalink: ${JSON.stringify(error)}`
+      );
+  }
+
+  private bestNode(): Node {
     const node = this.leastUsedNodes[0];
     if (!node) throw new Error("No nodes are connected.");
     return node;
@@ -350,9 +324,9 @@ export class Manager extends EventEmitter {
   /**
    *
    * @param guildId -
-   * @returns {Player}
+   * @returns {Player | undefined}
    */
-  public get(guildId: string): Player {
-    return this.players.get(guildId)!;
+  public get(guildId: string): Player | undefined {
+    return this.players.get(guildId);
   }
 }
