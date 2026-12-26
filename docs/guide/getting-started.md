@@ -99,6 +99,10 @@ $env:DISCORD_TOKEN = "your-token"; node bot.js
 
 When `Node main is ready` appears, join a voice channel and send `!play` with a link or a song name.
 
+::: warning If a song doesn't play
+YouTube currently blocks many songs for Lavalink servers. Try `!play` with a direct link to an MP3 file first. If that works, your bot is set up correctly. [Read more](/guide/troubleshooting#youtube-tracks-don-t-load).
+:::
+
 ::: tip ES modules
 Aypalink also works with `import { Manager } from "aypalink";`.
 :::

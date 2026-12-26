@@ -28,6 +28,10 @@ plugins:
 
 Lavalink's own YouTube source is deprecated, so this turns it off and uses the [youtube-source](https://github.com/lavalink-devs/youtube-source) plugin. Check its [releases](https://github.com/lavalink-devs/youtube-source/releases) for the newest version number, because YouTube changes often and old versions stop working.
 
+::: warning YouTube is unreliable
+As of December 2026, YouTube blocks many songs even with version 1.18.2 of the plugin. See [YouTube tracks don't load](/guide/troubleshooting#youtube-tracks-don-t-load) for the errors and a way to check the rest of your setup.
+:::
+
 ::: warning Change the password
 Anyone who can reach the port and knows the password can use your server. Choose your own password, and don't open the port to the internet unless you need to.
 :::

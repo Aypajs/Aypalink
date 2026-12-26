@@ -42,6 +42,22 @@ Discord requires encrypted voice, and your Lavalink server doesn't support it. U
 
 ## YouTube tracks don't load
 
+As of December 2026, YouTube blocks many songs for Lavalink servers, even with version 1.18.2 of the plugin. Searching still works, but playing fails and the `exception` event reports "All clients failed to load the item" with reasons such as:
+
+- "This video requires login"
+- "Sign in to confirm you're not a bot"
+- "Not success status code: 403"
+
+The block is between YouTube and Lavalink, so changing your Aypalink code won't fix it. To check that the rest of your setup works, play a direct link to an MP3 file:
+
+```js
+const result = await manager.resolveTrack(
+  "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
+);
+```
+
+If that plays, only YouTube is affected. For YouTube itself:
+
 - Install the [youtube-source](https://github.com/lavalink-devs/youtube-source) plugin and turn off the built-in source, as shown in [Lavalink server](/guide/lavalink).
 - Update the plugin. YouTube changes often, and old versions stop working.
 - If it asks you to sign in, read the plugin's notes on OAuth and `poToken`. The limit is on YouTube's side.
