@@ -11,10 +11,8 @@ This page takes you from an empty folder to a bot that answers `!play`.
 ## Install
 
 ```sh
-yarn add aypalink@beta discord.js
+yarn add aypalink discord.js
 ```
-
-The `@beta` tag matters: a plain `yarn add aypalink` still installs an old version that doesn't work with Lavalink 4.
 
 ## A complete bot
 

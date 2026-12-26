@@ -28,12 +28,8 @@ features:
 ## Install
 
 ```sh
-yarn add aypalink@beta
+yarn add aypalink
 ```
-
-::: warning Beta
-0.1.0 is a beta. It has been tested against a real Lavalink 4.3 server, but not yet with live audio in a Discord voice channel. Please [report problems](https://github.com/Aypajs/Aypalink/issues) on GitHub.
-:::
 
 ## Play a track
 

@@ -12,10 +12,8 @@ Lavalink's built-in YouTube source is deprecated. To play from YouTube, install 
 ## Installation
 
 ```sh
-yarn add aypalink@beta
+yarn add aypalink
 ```
-
-Version 0.1.0 is a beta. Without `@beta`, an old version that does not support Lavalink 4 is installed.
 
 ## Example
 

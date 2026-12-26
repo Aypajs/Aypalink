@@ -1,6 +1,6 @@
 # Migrate from 0.0.2
 
-Version 0.1.0 moves to Lavalink 4 and changes how the queue works. Install it with `yarn add aypalink@beta`.
+Version 0.1.0 moves to Lavalink 4 and changes how the queue works. Install it with `yarn add aypalink`.
 
 ## Checklist
 
