@@ -27,7 +27,7 @@ Your Lavalink server is probably version 3. Aypalink needs version 4.2 or later.
 
 - The `send` option must pass the payload to the right shard. Compare it with [the example](/guide/getting-started#a-complete-bot).
 - The bot needs permission to **Connect** and **Speak**.
-- If the server already has a player, `create()` returns it and doesn't join again. Use `destroy()` rather than `disconnect()` when you are done.
+- If the server already has a player that is in a voice channel, `create()` returns it and doesn't move it. Call `destroy()` when you are done, so that the next `create()` starts with an empty queue.
 
 ## The bot joins but there is no sound
 

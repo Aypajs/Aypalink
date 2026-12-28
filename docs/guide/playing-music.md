@@ -69,7 +69,7 @@ const player = manager.create({
 });
 ```
 
-If the server already has a player, `create()` returns that one and doesn't change its voice channel. Use `manager.get(guildId)` to get a player without creating one.
+If the server already has a player, `create()` returns that one and doesn't change its voice channel. If the bot was disconnected from voice, `create()` joins the channel you pass and keeps the queue. Use `manager.get(guildId)` to get a player without creating one.
 
 `textChannel` is for your own use, such as announcing the next track. Aypalink never sends messages.
 

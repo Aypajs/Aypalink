@@ -75,22 +75,27 @@ export class Manager extends EventEmitter {
   }
 
   /**
-   * Get the player of a guild, or create one and join its voice channel
+   * Get the player of a guild, or create one and join its voice channel.
+   * A player that has left its channel, such as after a kick, joins again.
    * @param data - The guild and the channel to join
    * @returns {Player}
    */
   public create(data: VoiceChannelStruct): Player {
     const guild = idOf(data.guild);
-    const existing = this.players.get(guild);
-    if (existing) return existing;
+    const voiceChannel = idOf(data.voiceChannel);
+    let player = this.players.get(guild);
+    if (player?.voiceChannel) return player;
 
-    const player = new Player(this.bestNode(), data, this);
-    this.players.set(guild, player);
+    if (player) player.voiceChannel = voiceChannel;
+    else {
+      player = new Player(this.bestNode(), data, this);
+      this.players.set(guild, player);
+    }
     this.send({
       op: 4,
       d: {
         guild_id: guild,
-        channel_id: idOf(data.voiceChannel),
+        channel_id: voiceChannel,
         self_mute: data.selfMute ?? false,
         self_deaf: data.selfDeaf ?? false,
       },
