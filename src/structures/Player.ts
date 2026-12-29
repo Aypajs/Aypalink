@@ -112,6 +112,7 @@ export class Player extends EventEmitter {
       track: this.track,
       playId: this.playId,
       position: this.position,
+      paused: this.paused,
     };
     const playId = this.commands;
     this.plays.set(playId, track);
@@ -122,6 +123,8 @@ export class Player extends EventEmitter {
     // Set before the request, as the start event can arrive before its response.
     this.track = track;
     this.position = position;
+    this.paused = paused;
+    this.playing = !paused;
     try {
       await this.update({
         track: { encoded: track.track, userData: { playId } },
@@ -135,6 +138,7 @@ export class Player extends EventEmitter {
         this.track = replaced.track;
         this.playId = replaced.playId;
         this.position = replaced.position;
+        this.paused = replaced.paused;
         this.playing = replaced.track !== null && !this.paused;
       }
       throw error;
@@ -142,11 +146,7 @@ export class Player extends EventEmitter {
 
     this.volume = volume;
     // The track may have been stopped or replaced while waiting.
-    if (this.playId === playId && this.track) {
-      this.position = position;
-      this.paused = paused;
-      this.playing = !paused;
-    }
+    if (this.playId === playId && this.track) this.position = position;
     return this;
   }
 
