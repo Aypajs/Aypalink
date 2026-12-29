@@ -208,6 +208,7 @@ client.connect();
 
 ## Next steps
 
+- [Complete music bot](https://github.com/Aypajs/Aypalink/tree/main/examples/music-bot): 14 slash commands with a queue, volume, repeat and a "Now Playing" card
 - [Playing music](/guide/playing-music): searching, playlists, volume and seeking
 - [Queue and repeat](/guide/queue): what happens when a track ends
 - [Events and errors](/guide/events): keep the bot running when something fails

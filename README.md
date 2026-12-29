@@ -81,6 +81,8 @@ manager.start(client.user.id);
 
 Aypalink works with [discord.js and other libraries](https://aypajs.github.io/Aypalink/guide/getting-started#other-discord-libraries) too. In a CommonJS project, use `const { Manager } = require("aypalink");`.
 
+For a bot with a queue, volume, repeat and a "Now Playing" card, see the [complete music bot](https://github.com/Aypajs/Aypalink/tree/main/examples/music-bot).
+
 ## Documentation
 
 The full documentation is at **[aypajs.github.io/Aypalink](https://aypajs.github.io/Aypalink/)**.

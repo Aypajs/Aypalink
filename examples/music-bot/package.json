@@ -1,0 +1,15 @@
+{
+  "name": "aypalink-music-bot",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node --env-file=.env bot.mjs"
+  },
+  "dependencies": {
+    "aypa": "^1.7.0",
+    "aypalink": "^0.1.2"
+  }
+}
