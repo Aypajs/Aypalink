@@ -17,19 +17,14 @@ yarn add aypalink
 
 ## Example
 
-This bot uses [discord.js](https://discord.js.org) 14 and needs the Message Content intent enabled in the Discord developer portal.
+This bot uses [Aypa](https://aypajs.github.io/Aypa/) 1.7 or later, which needs Node.js 22.12 or later. Install it with `yarn add aypa` and save the code as `bot.mjs`.
 
 ```js
-const { Client, Events, GatewayIntentBits } = require("discord.js");
-const { Manager } = require("aypalink");
+import { Client, UserError } from "aypa";
+import { Manager } from "aypalink";
 
-const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildVoiceStates,
-    GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent,
-  ],
+const client = new Client(process.env.BOT_TOKEN, {
+  intents: ["guilds", "guildVoiceStates"],
 });
 
 const manager = new Manager(
@@ -37,7 +32,10 @@ const manager = new Manager(
   [{ id: "main", host: "localhost", port: 2333, password: "youshallnotpass" }],
   {
     send: (payload) =>
-      client.guilds.cache.get(payload.d.guild_id)?.shard.send(payload),
+      client.guilds
+        .get(payload.d.guild_id)
+        ?.shard.send(payload)
+        .catch(console.error),
   }
 );
 
@@ -46,43 +44,42 @@ manager.on("error", (source, error) => console.error(error));
 manager.on("start", (player, track) => console.log(`Playing ${track.title}`));
 manager.on("queueEnd", (player) => player.destroy().catch(console.error));
 
-client.once(Events.ClientReady, (ready) => manager.start(ready.user.id));
-client.on(Events.Raw, (packet) => manager.packetUpdate(packet));
+client.on("raw", (packet) => manager.packetUpdate(packet));
+client.on("error", console.error);
 
-client.on(Events.MessageCreate, async (message) => {
-  if (!message.inGuild() || !message.content.startsWith("!play ")) return;
+client.command({
+  name: "play",
+  description: "Play a song in your voice channel",
+  guildOnly: true,
+  options: {
+    song: { type: "string", description: "A link or a name", required: true },
+  },
+  async run(interaction, { song }) {
+    const { guild, member } = interaction;
+    const voiceChannel = member?.voice?.channel;
+    if (!guild || !voiceChannel) throw new UserError("Join a voice channel first.");
+    await interaction.defer();
 
-  const voiceChannel = message.member?.voice.channel;
-  if (!voiceChannel) return message.reply("Join a voice channel first.");
+    const result = await manager.resolveTrack(song, "yt", interaction.user);
+    if (!result.tracks.length) throw new UserError("Nothing found.");
 
-  try {
-    const query = message.content.slice("!play ".length);
-    const result = await manager.resolveTrack(query, "yt", message.author);
-    if (!result.tracks.length) return message.reply("Nothing found.");
-
-    const player = manager.create({
-      guild: message.guild,
-      voiceChannel,
-      textChannel: message.channel,
-      selfDeaf: true,
-    });
+    const player = manager.create({ guild, voiceChannel, selfDeaf: true });
 
     // A playlist adds every track, a search adds the best match.
     const tracks =
       result.loadType === "playlist" ? result.tracks : [result.tracks[0]];
     player.queue.push(...tracks);
     await player.play({ noReplace: true });
-    await message.reply(`Added ${tracks[0].title}`);
-  } catch (error) {
-    console.error(error);
-    await message.reply("Could not play that.");
-  }
+    await interaction.editReply(`Added ${tracks[0].title}`);
+  },
 });
 
-client.login(process.env.DISCORD_TOKEN);
+await client.connect();
+await client.syncCommands();
+manager.start(client.user.id);
 ```
 
-In an ES module project, use `import { Manager } from "aypalink";` instead of `require`.
+Aypalink works with [discord.js and other libraries](https://aypajs.github.io/Aypalink/guide/getting-started#other-discord-libraries) too. In a CommonJS project, use `const { Manager } = require("aypalink");`.
 
 ## Documentation
 

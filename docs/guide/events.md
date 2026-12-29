@@ -83,14 +83,25 @@ You don't need to skip it yourself, the queue moves on.
 
 ## When the bot is removed from the channel
 
-If someone disconnects the bot, its player and queue stay in memory. Remove them with a discord.js listener:
+If someone disconnects the bot, its player and queue stay in memory. Remove them with a listener:
 
-```js
+::: code-group
+
+```js [Aypa]
+client.on("voiceChange", ({ guildId, userId, after }) => {
+  if (userId !== client.user.id || after) return;
+  manager.get(guildId)?.destroy().catch(console.error);
+});
+```
+
+```js [discord.js]
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   if (newState.id !== client.user.id || newState.channelId) return;
   manager.get(newState.guild.id)?.destroy().catch(console.error);
 });
 ```
+
+:::
 
 ## Debugging
 
