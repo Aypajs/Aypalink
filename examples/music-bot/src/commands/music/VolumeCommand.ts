@@ -1,6 +1,6 @@
 import { command } from "aypa";
-import { playerOf } from "../../music/players.js";
-import { volumeIcon } from "../../utils/format.js";
+import { playerOf } from "../../music/players.ts";
+import { volumeIcon } from "../../utils/format.ts";
 
 export default command({
   name: "volume",

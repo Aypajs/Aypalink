@@ -3,13 +3,18 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "scripts": {
-    "start": "node --env-file=.env src/bot.js"
+    "start": "node --env-file=.env src/bot.ts",
+    "check": "tsc"
   },
   "dependencies": {
     "aypa": "^1.7.0",
     "aypalink": "^0.1.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.0"
   }
 }

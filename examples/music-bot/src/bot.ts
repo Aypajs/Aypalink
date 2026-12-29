@@ -1,7 +1,7 @@
-import client from "./client/client.js";
-import { keepMoving } from "./music/card.js";
-import "./music/events.js";
-import { stop } from "./utils/stop.js";
+import client from "./client/client.ts";
+import { keepMoving } from "./music/card.ts";
+import "./music/events.ts";
+import { stop } from "./utils/stop.ts";
 
 await client.load(new URL("./commands", import.meta.url), new URL("./events", import.meta.url));
 await client.connect();

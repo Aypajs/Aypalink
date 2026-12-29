@@ -1,10 +1,11 @@
 import { command, UserError } from "aypa";
-import { hasCard, nowPlaying, showCard } from "../../music/card.js";
-import manager from "../../music/manager.js";
-import { join } from "../../music/players.js";
-import { search } from "../../music/search.js";
-import { lengthOf, titleOf, total } from "../../utils/format.js";
-import { HINT, hint, NO, OK, problem, SEARCHING } from "../../utils/replies.js";
+import type { Track } from "aypalink";
+import { hasCard, nowPlaying, showCard } from "../../music/card.ts";
+import manager from "../../music/manager.ts";
+import { join } from "../../music/players.ts";
+import { search } from "../../music/search.ts";
+import { lengthOf, titleOf, total } from "../../utils/format.ts";
+import { HINT, hint, NO, OK, problem, SEARCHING } from "../../utils/replies.ts";
 
 export default command({
   name: "play",
@@ -20,7 +21,7 @@ export default command({
     if (!member?.voice?.channel) throw problem("You must be in a voice channel to use that!");
 
     if (!song) {
-      const old = manager.get(guildId);
+      const old = manager.get(guildId ?? "");
       const waiting = old?.queue.length && (old.paused || !old.track || !old.voiceChannel);
       const track = old?.track;
       const player = join(interaction);
@@ -41,7 +42,7 @@ export default command({
 
     const shown = song.replaceAll("`", "").slice(0, 200);
     await interaction.reply(`${SEARCHING} Searching... \`${shown}\``);
-    let tracks;
+    let tracks: Track[];
     try {
       tracks = await search(song, user);
       if (!tracks.length) throw hint(`No results found for \`${shown}\`.`);

@@ -8,5 +8,5 @@ export const SEARCHING = "🔎";
 export const COLOR = 0x5865f2;
 
 /** An answer that only the person who used the command sees. */
-export const problem = (text) => new UserError(`${NO} ${text}`);
-export const hint = (text) => new UserError(`${HINT} ${text}`);
+export const problem = (text: string): UserError => new UserError(`${NO} ${text}`);
+export const hint = (text: string): UserError => new UserError(`${HINT} ${text}`);

@@ -1,10 +1,10 @@
 # Music bot
 
-A complete music bot with slash commands, made with Aypalink and [Aypa](https://aypajs.github.io/Aypa/). It shows a "Now Playing" card that moves while the song plays.
+A complete music bot with slash commands in TypeScript, made with Aypalink and [Aypa](https://aypajs.github.io/Aypa/). It shows a "Now Playing" card that moves while the song plays.
 
 ## Requirements
 
-- Node.js 22.12 or later
+- Node.js 22.18 or later, which runs TypeScript without a build step
 - A [Lavalink server](https://aypajs.github.io/Aypalink/guide/lavalink), version 4.2 or later
 - A Discord bot that you added to your server with the `bot` and `applications.commands` scopes. It needs permission to view the text channel, send messages, embed links, connect and speak.
 
@@ -22,25 +22,27 @@ YouTube currently blocks many songs for Lavalink servers. If a song doesn't play
 
 ```
 src/
-  bot.js            Starts the bot
+  bot.ts            Starts the bot
   client/
-    client.js       The Discord bot
+    client.ts       The Discord bot
   commands/
     music/          One file for each command
   events/           What the bot does with events from Discord
   music/
-    manager.js      The connection to Lavalink
-    events.js       What happens when a song starts, ends or fails
-    players.js      Joining, and finding the player of a server
-    search.js       Finding songs
-    card.js         The "Now Playing" card
+    manager.ts      The connection to Lavalink
+    events.ts       What happens when a song starts, ends or fails
+    players.ts      Joining, and finding the player of a server
+    search.ts       Finding songs
+    card.ts         The "Now Playing" card
   utils/
-    format.js       Times, titles and the progress bar
-    replies.js      The emojis and errors of the answers
-    stop.js         Leaving the voice channels when the bot stops
+    format.ts       Times, titles and the progress bar
+    replies.ts      The emojis and errors of the answers
+    stop.ts         Leaving the voice channels when the bot stops
 ```
 
 To add a command, put a new file in `src/commands`. The bot finds it by itself. [Commands in files](https://aypajs.github.io/Aypa/guide/folders) explains how.
+
+After you change something, `yarn run check` looks for mistakes in the types.
 
 ## Commands
 

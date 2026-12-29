@@ -1,7 +1,7 @@
 import { command } from "aypa";
-import { playerOf } from "../../music/players.js";
-import { titleOf } from "../../utils/format.js";
-import { OK, problem } from "../../utils/replies.js";
+import { playerOf } from "../../music/players.ts";
+import { titleOf } from "../../utils/format.ts";
+import { OK, problem } from "../../utils/replies.ts";
 
 export default command({
   name: "skip",

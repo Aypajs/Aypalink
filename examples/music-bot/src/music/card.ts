@@ -1,13 +1,22 @@
-import { lengthOf, progressBar, time, titleOf, volumeIcon } from "../utils/format.js";
-import { COLOR, OK } from "../utils/replies.js";
-import manager from "./manager.js";
-import { positionOf } from "./players.js";
+import type { Message, MessageOptions, User } from "aypa";
+import type { Player, Track } from "aypalink";
+import { lengthOf, progressBar, time, titleOf, volumeIcon } from "../utils/format.ts";
+import { COLOR, OK } from "../utils/replies.ts";
+import manager from "./manager.ts";
+import { positionOf } from "./players.ts";
+
+interface Card {
+  message: Message;
+  track: Track | null;
+  /** What the message shows, to only edit it if something changed. */
+  shown: string;
+}
 
 /** The newest card of each player, which moves while the song plays. */
-const cards = new Map();
+const cards = new Map<Player, Card>();
 
 /** Sends a new card, and ends the one before it. */
-export async function showCard(player, send) {
+export async function showCard(player: Player, send: () => Promise<Message> | undefined): Promise<void> {
   await finishCard(player);
   try {
     const message = await send();
@@ -18,7 +27,7 @@ export async function showCard(player, send) {
 }
 
 /** Turns the card into one line when its song is over. */
-async function finishCard(player) {
+async function finishCard(player: Player): Promise<void> {
   const card = cards.get(player);
   if (!card) return;
   cards.delete(player);
@@ -26,7 +35,7 @@ async function finishCard(player) {
   await card.message.edit({ content: text, embeds: [] }).catch(() => {});
 }
 
-async function moveCards() {
+async function moveCards(): Promise<void> {
   for (const [player, card] of cards) {
     const gone = manager.get(player.guild) !== player || !player.voiceChannel;
     if (gone || !player.track) {
@@ -45,18 +54,20 @@ async function moveCards() {
 }
 
 /** Whether a player has a card that moves. */
-export const hasCard = (player) => cards.has(player);
+export const hasCard = (player: Player): boolean => cards.has(player);
 
 /** Updates the cards every 5 seconds. */
-export async function keepMoving() {
+export async function keepMoving(): Promise<void> {
   await moveCards().catch(console.error);
   // One round at a time, so that slow answers from Discord don't pile up.
   setTimeout(keepMoving, 5000).unref();
 }
 
 /** The card with the current song. */
-export function nowPlaying(player, track, position = positionOf(player)) {
-  const { requester, thumbnail, uri } = track;
+export function nowPlaying(player: Player, track: Track, position = positionOf(player)): MessageOptions {
+  const { thumbnail, uri } = track;
+  // What /play passed to `search()`.
+  const requester = track.requester as User | null;
   const repeat = player.trackRepeat ? " 🔂" : player.queueRepeat ? " 🔁" : "";
   const next = player.queue[1];
   return {

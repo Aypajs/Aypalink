@@ -1,6 +1,6 @@
 import { command } from "aypa";
-import { playerOf } from "../../music/players.js";
-import { hint, OK } from "../../utils/replies.js";
+import { playerOf } from "../../music/players.ts";
+import { hint, OK } from "../../utils/replies.ts";
 
 export default command({
   name: "shuffle",

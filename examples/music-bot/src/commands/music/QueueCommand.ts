@@ -1,7 +1,7 @@
-import { command } from "aypa";
-import { playerOf } from "../../music/players.js";
-import { lengthOf, titleOf, total } from "../../utils/format.js";
-import { COLOR, hint, OK } from "../../utils/replies.js";
+import { command, type User } from "aypa";
+import { playerOf } from "../../music/players.ts";
+import { lengthOf, titleOf, total } from "../../utils/format.ts";
+import { COLOR, hint, OK } from "../../utils/replies.ts";
 
 export default command({
   name: "queue",
@@ -14,8 +14,7 @@ export default command({
     if (!current) throw hint("There is no music in the queue!");
     const lines = next.slice(0, 10).map(
       (track, i) =>
-        `\`${i + 1}.\` \`[${lengthOf(track)}]\` **${titleOf(track).slice(0, 80)}**` +
-        (track.requester ? ` - <@${track.requester.id}>` : "")
+        `\`${i + 1}.\` \`[${lengthOf(track)}]\` **${titleOf(track).slice(0, 80)}** - ${track.requester as User}`
     );
     if (next.length > 10) lines.push(`...and **${next.length - 10}** more`);
     const icon = !player.track ? "⏹" : player.paused ? "⏸" : "▶";

@@ -1,5 +1,5 @@
 import { Manager } from "aypalink";
-import client from "../client/client.js";
+import client from "../client/client.ts";
 
 /** Connects to Lavalink, and has the player of each server. */
 export default new Manager(

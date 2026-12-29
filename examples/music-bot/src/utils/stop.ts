@@ -1,10 +1,10 @@
-import client from "../client/client.js";
-import manager from "../music/manager.js";
+import client from "../client/client.ts";
+import manager from "../music/manager.ts";
 
 let stopping = false;
 
 /** Leaves the voice channels before the bot goes offline. */
-export async function stop() {
+export async function stop(): Promise<void> {
   // Pressing Ctrl+C again stops at once.
   if (stopping) process.exit(1);
   stopping = true;

@@ -1,7 +1,7 @@
 import { command } from "aypa";
-import { playingOf } from "../../music/players.js";
-import { titleOf } from "../../utils/format.js";
-import { hint, OK } from "../../utils/replies.js";
+import { playingOf } from "../../music/players.ts";
+import { titleOf } from "../../utils/format.ts";
+import { hint, OK } from "../../utils/replies.ts";
 
 export default command({
   name: "resume",
@@ -9,9 +9,9 @@ export default command({
   description: "Continue the song",
   guildOnly: true,
   async run(interaction) {
-    const player = playingOf(interaction);
+    const { player, track } = playingOf(interaction);
     if (!player.paused) throw hint("The player is not paused.");
     await player.pause(false);
-    await interaction.reply(`${OK} Resumed **${titleOf(player.track)}**.`);
+    await interaction.reply(`${OK} Resumed **${titleOf(track)}**.`);
   },
 });

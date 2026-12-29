@@ -1,6 +1,6 @@
 import { command } from "aypa";
-import { playerOf } from "../../music/players.js";
-import { OK } from "../../utils/replies.js";
+import { playerOf } from "../../music/players.ts";
+import { OK } from "../../utils/replies.ts";
 
 export default command({
   name: "leave",

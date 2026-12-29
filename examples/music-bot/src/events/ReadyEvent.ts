@@ -1,5 +1,5 @@
 import { event } from "aypa";
-import manager from "../music/manager.js";
+import manager from "../music/manager.ts";
 
 export default event({
   name: "ready",
