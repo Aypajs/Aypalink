@@ -6,7 +6,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "start": "node --env-file=.env bot.mjs"
+    "start": "node --env-file=.env src/bot.js"
   },
   "dependencies": {
     "aypa": "^1.7.0",
