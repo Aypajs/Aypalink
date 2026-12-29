@@ -108,16 +108,20 @@ export class Player extends EventEmitter {
     if (options.noReplace && this.track) return this;
 
     this.commands++;
-    const replaced = { track: this.track, playId: this.playId };
+    const replaced = {
+      track: this.track,
+      playId: this.playId,
+      position: this.position,
+    };
     const playId = this.commands;
     this.plays.set(playId, track);
     this.playId = playId;
-    // Set before the request, as the start event can arrive before its response.
-    this.track = track;
-
     const volume = options.volume ?? this.volume;
     const paused = options.pause ?? false;
     const position = options.startTime ?? 0;
+    // Set before the request, as the start event can arrive before its response.
+    this.track = track;
+    this.position = position;
     try {
       await this.update({
         track: { encoded: track.track, userData: { playId } },
@@ -130,6 +134,7 @@ export class Player extends EventEmitter {
       if (this.playId === playId) {
         this.track = replaced.track;
         this.playId = replaced.playId;
+        this.position = replaced.position;
         this.playing = replaced.track !== null && !this.paused;
       }
       throw error;
