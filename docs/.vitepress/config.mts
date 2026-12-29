@@ -26,7 +26,7 @@ export default defineConfig({
       { text: "Guide", link: "/guide/getting-started", activeMatch: "/guide/" },
       { text: "API", link: "/api/", activeMatch: "/api/" },
       {
-        text: "0.1.2",
+        text: "0.1.3",
         items: [
           { text: "Migrate from 0.0.2", link: "/guide/migration" },
           { text: "Releases", link: `${repository}/releases` },

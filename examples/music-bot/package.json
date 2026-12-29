@@ -10,6 +10,6 @@
   },
   "dependencies": {
     "aypa": "^1.7.0",
-    "aypalink": "^0.1.2"
+    "aypalink": "^0.1.3"
   }
 }
